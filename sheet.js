@@ -1,0 +1,148 @@
+'use strict';
+
+// Phone-side link to the imposter_scores spreadsheet.
+// The matching Apps Script lives in imposter_scores.gs.
+
+(function (root) {
+  var BOARD_KEY = 'opa-imposter-board';
+  var SHEET_URL_KEY = 'opa-imposter-sheet-url';
+
+  function roundTenths(value) {
+    var n = Math.round(Number(value) * 10) / 10;
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function scoreKey(name) {
+    return String(name || '').trim().toLocaleLowerCase();
+  }
+
+  function url() {
+    try {
+      return String(localStorage.getItem(SHEET_URL_KEY) || '').trim();
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function checkLink(raw) {
+    var next = String(raw || '').trim();
+    if (next.indexOf('docs.google.com') !== -1) {
+      return { ok: false, url: next, message: 'That is the sheet link. Paste the web app link that ends in /exec.' };
+    }
+    if (next && next.indexOf('script.google.com/macros/s/') === -1) {
+      return { ok: false, url: next, message: 'Paste the link that ends in /exec.' };
+    }
+    return { ok: true, url: next, message: '' };
+  }
+
+  function saveUrl(next) {
+    if (next) localStorage.setItem(SHEET_URL_KEY, next);
+    else localStorage.removeItem(SHEET_URL_KEY);
+  }
+
+  function emptyBoard() {
+    return { players: {}, history: [] };
+  }
+
+  function loadLocal() {
+    try {
+      var data = JSON.parse(localStorage.getItem(BOARD_KEY));
+      var players = {};
+      if (data && data.players && typeof data.players === 'object') {
+        Object.keys(data.players).forEach(function (key) {
+          var item = data.players[key];
+          if (!item || typeof item.name !== 'string') return;
+          players[key] = { name: item.name, points: roundTenths(item.points) };
+        });
+      }
+      var history = Array.isArray(data && data.history)
+        ? data.history.filter(function (item) { return item && typeof item.id === 'string'; }).slice(0, 30)
+        : [];
+      return { players: players, history: history };
+    } catch (err) {
+      return emptyBoard();
+    }
+  }
+
+  function saveLocal(board) {
+    try {
+      localStorage.setItem(BOARD_KEY, JSON.stringify(board));
+    } catch (err) {
+      // The session score still shows if history cannot be stored.
+    }
+  }
+
+  function clearLocal() {
+    try {
+      localStorage.removeItem(BOARD_KEY);
+    } catch (err) {
+      // Leave the saved board in place if the browser blocks removal.
+    }
+  }
+
+  function rememberLocal(round) {
+    var board = loadLocal();
+    if (board.history.some(function (item) { return item.id === round.id; })) return;
+    (round.scores || []).forEach(function (score) {
+      var key = scoreKey(score.name);
+      var existing = board.players[key] || { name: score.name, points: 0 };
+      existing.name = score.name;
+      existing.points = roundTenths(existing.points + score.points);
+      board.players[key] = existing;
+    });
+    board.history.unshift({
+      id: round.id,
+      at: round.at,
+      imposterWon: Boolean(round.imposterWon),
+      scores: round.scores || [],
+    });
+    board.history = board.history.slice(0, 30);
+    saveLocal(board);
+  }
+
+  function normalize(data) {
+    var board = emptyBoard();
+    if (!data || typeof data !== 'object') return board;
+    if (data.players && typeof data.players === 'object') {
+      Object.keys(data.players).forEach(function (key) {
+        var item = data.players[key];
+        if (!item || typeof item.name !== 'string') return;
+        board.players[scoreKey(item.name)] = { name: item.name, points: roundTenths(item.points) };
+      });
+    }
+    if (Array.isArray(data.history)) {
+      board.history = data.history.filter(function (item) {
+        return item && typeof item.id === 'string';
+      }).slice(0, 30);
+    }
+    return board;
+  }
+
+  function send(payload) {
+    var current = url();
+    if (!current) return Promise.resolve();
+    return fetch(current, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }).then(function (response) { return response.json(); });
+  }
+
+  function read() {
+    var current = url();
+    if (!current) return Promise.reject(new Error('no sheet'));
+    return fetch(current).then(function (response) {
+      return response.json();
+    }).then(normalize);
+  }
+
+  root.ImposterSheet = {
+    url: url,
+    checkLink: checkLink,
+    saveUrl: saveUrl,
+    loadLocal: loadLocal,
+    clearLocal: clearLocal,
+    rememberLocal: rememberLocal,
+    send: send,
+    read: read,
+  };
+})(window);

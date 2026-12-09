@@ -1,0 +1,17 @@
+window.WORD_PACK = [
+  { hint: 'Kitchen', words: ['Oven', 'Fridge', 'Whisk', 'Kettle', 'Cutting board', 'Apron', 'Toaster', 'Sponge', 'Ladle', 'Colander'] },
+  { hint: 'Animals', words: ['Elephant', 'Penguin', 'Kangaroo', 'Owl', 'Dolphin', 'Hedgehog', 'Camel', 'Otter', 'Flamingo', 'Beaver'] },
+  { hint: 'Sports', words: ['Goalkeeper', 'Shuttlecock', 'Hurdle', 'Puck', 'Baton', 'Vault', 'Dugout', 'Racket', 'Ski jump', 'Whistle'] },
+  { hint: 'School', words: ['Chalk', 'Recess', 'Backpack', 'Globe', 'Homework', 'Cafeteria', 'Locker', 'Principal', 'Eraser', 'Assembly'] },
+  { hint: 'Beach', words: ['Sandcastle', 'Lighthouse', 'Seashell', 'Sunscreen', 'Jet ski', 'Tide', 'Snorkel', 'Pier', 'Towel', 'Driftwood'] },
+  { hint: 'Music', words: ['Drumstick', 'Chorus', 'Metronome', 'Amplifier', 'Vinyl', 'Encore', 'Harp', 'Tuner', 'Backstage', 'Cello'] },
+  { hint: 'Weather', words: ['Hail', 'Rainbow', 'Forecast', 'Umbrella', 'Thermometer', 'Drizzle', 'Frost', 'Lightning', 'Humidity', 'Breeze'] },
+  { hint: 'City', words: ['Crosswalk', 'Subway', 'Skyscraper', 'Taxi', 'Fountain', 'Billboard', 'Alley', 'Plaza', 'Fire escape', 'Newsstand'] },
+  { hint: 'Clothing', words: ['Scarf', 'Zipper', 'Overalls', 'Cufflinks', 'Sandal', 'Hoodie', 'Collar', 'Button', 'Suspenders', 'Beret'] },
+  { hint: 'Space', words: ['Asteroid', 'Orbit', 'Telescope', 'Comet', 'Satellite', 'Nebula', 'Launchpad', 'Astronaut', 'Gravity', 'Rover'] },
+  { hint: 'Forest', words: ['Mushroom', 'Trail', 'Campfire', 'Moss', 'Binoculars', 'Acorn', 'Waterfall', 'Tent', 'Compass', 'Pinecone'] },
+  { hint: 'Breakfast', words: ['Pancake', 'Granola', 'Yolk', 'Muffin', 'Marmalade', 'Waffle', 'Oatmeal', 'Syrup', 'Croissant', 'Bacon'] },
+  { hint: 'Cinema', words: ['Popcorn', 'Subtitle', 'Trailer', 'Aisle', 'Spotlight', 'Credits', 'Sequel', 'Ticket', 'Usher', 'Close-up'] },
+  { hint: 'Camping', words: ['Marshmallow', 'Lantern', 'Sleeping bag', 'Canteen', 'Hammock', 'Kindling', 'Flashlight', 'Trail mix', 'Bug spray', 'Pocketknife'] },
+  { hint: 'Vehicles', words: ['Handlebar', 'Dashboard', 'Anchor', 'Cable car', 'Roundabout', 'Helmet', 'Gearshift', 'Hangar', 'Odometer', 'Ferry'] },
+];

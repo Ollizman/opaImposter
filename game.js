@@ -1,0 +1,1001 @@
+'use strict';
+
+const ImposterLogic = window.ImposterLogic;
+const ImposterSheet = window.ImposterSheet;
+const STORAGE_KEY = 'opa-imposter-v2';
+const MAX_PLAYERS = 10;
+const PLAYING = new Set(['pass-card', 'tally', 'tally-tie', 'result']);
+const RULES = [
+  'Add everyone in the order they are sitting.',
+  'Pass the phone. Each person looks only at their own card.',
+  'One person is the imposter and does not see the word.',
+  'Give one short clue each, out loud, then point to vote.',
+];
+
+let state = blank();
+let acting = false;
+let paintedPhase = null;
+let boardRequest = 0;
+
+function blank(players = [], nextId = 1) {
+  return {
+    phase: 'setup',
+    players: players,
+    nextId: nextId,
+    imposterId: null,
+    word: null,
+    hint: null,
+    lastKey: null,
+    cardIndex: 0,
+    speakingOrder: [],
+    counts: [],
+    tiebreakIds: null,
+    tieCounts: [],
+    confirm: null,
+    draft: '',
+    formError: '',
+    sessionScores: {},
+    roundPoints: {},
+    roundAwarded: false,
+    roundId: null,
+  };
+}
+
+function h(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  if (props) {
+    for (const [key, value] of Object.entries(props)) {
+      if (key === 'disabled') {
+        node.disabled = Boolean(value);
+        continue;
+      }
+      if (value == null || value === false) continue;
+      if (key === 'class') node.className = value;
+      else if (key.startsWith('on') && typeof value === 'function') {
+        node.addEventListener(key.slice(2).toLowerCase(), value);
+      } else node.setAttribute(key, value === true ? '' : String(value));
+    }
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    node.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return node;
+}
+
+function screen(className, ...nodes) {
+  return h('main', { class: 'screen ' + className }, nodes);
+}
+
+function mount(node) {
+  const phaseChanged = paintedPhase !== state.phase;
+  paintedPhase = state.phase;
+  if (phaseChanged) node.classList.add('is-entering');
+  document.getElementById('app').replaceChildren(node);
+  if (phaseChanged) window.scrollTo(0, 0);
+  const input = node.querySelector('input.name-field');
+  if (!input) return;
+  input.focus();
+  if (state.formError) input.select();
+}
+
+function act(fn) {
+  return function () {
+    if (acting) return;
+    acting = true;
+    try {
+      fn();
+    } finally {
+      acting = false;
+    }
+  };
+}
+
+function nameOf(id) {
+  const player = state.players.find((item) => item.id === id);
+  return player ? player.name : 'Player';
+}
+
+function seatOf(id) {
+  return state.players.findIndex((player) => player.id === id);
+}
+
+function joinNames(ids) {
+  const names = ids.map(nameOf);
+  if (names.length < 2) return names[0] || '';
+  if (names.length === 2) return names[0] + ' and ' + names[1];
+  return names.slice(0, -1).join(', ') + ', and ' + names[names.length - 1];
+}
+
+function requirePlayer() {
+  const player = state.players[state.cardIndex];
+  if (!player) throw new Error('player');
+  return player;
+}
+
+function playerIds() {
+  return state.players.map((player) => player.id);
+}
+
+function countTotal(values) {
+  return values.reduce((sum, value) => sum + value, 0);
+}
+
+function scoreKey(name) {
+  return String(name || '').trim().toLocaleLowerCase();
+}
+
+function roundTenths(value) {
+  const n = Math.round(Number(value) * 10) / 10;
+  return Number.isFinite(n) ? n : 0;
+}
+
+function formatPoints(value) {
+  return roundTenths(value).toFixed(1);
+}
+
+function cleanScoreMap(value) {
+  const scores = {};
+  if (!value || typeof value !== 'object') return scores;
+  Object.keys(value).forEach((key) => {
+    const points = roundTenths(value[key]);
+    if (points > 0) scores[key] = points;
+  });
+  return scores;
+}
+
+function sessionScore(name) {
+  return state.sessionScores[scoreKey(name)] || 0;
+}
+
+function pointsLabel(name) {
+  return h('span', { class: 'pts', title: 'Session total' }, formatPoints(sessionScore(name)));
+}
+
+function idKey(list) {
+  return list.map(Number).sort((left, right) => left - right).join(',');
+}
+
+function sameMembers(order, ids) {
+  if (!Array.isArray(order) || order.length !== ids.length) return false;
+  const seen = new Set(order);
+  return seen.size === ids.length && ids.every((id) => seen.has(id));
+}
+
+function snapshot() {
+  const phase = ImposterLogic.publicPhase(state.phase);
+  const playing = phase !== 'setup';
+  return {
+    phase: phase,
+    players: state.players,
+    nextId: state.nextId,
+    imposterId: playing ? state.imposterId : null,
+    word: playing ? state.word : null,
+    hint: playing ? state.hint : null,
+    cardIndex: playing ? state.cardIndex : 0,
+    speakingOrder: playing ? state.speakingOrder : [],
+    counts: playing ? state.counts : [],
+    tiebreakIds: playing ? state.tiebreakIds : null,
+    tieCounts: playing ? state.tieCounts : [],
+    sessionScores: state.sessionScores,
+    roundPoints: playing ? state.roundPoints : {},
+    roundAwarded: playing ? state.roundAwarded : false,
+    roundId: playing ? state.roundId : null,
+  };
+}
+
+function save() {
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot()));
+  } catch (err) {
+    // The round still runs if the browser blocks storage.
+  }
+}
+
+function loadRaw() {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    return data && typeof data === 'object' ? data : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function normalizePlayers(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const players = [];
+  for (const item of list) {
+    if (!item || !Number.isInteger(item.id) || seen.has(item.id)) continue;
+    if (typeof item.name !== 'string') continue;
+    const name = item.name.trim().replace(/\s+/g, ' ').slice(0, 20);
+    if (!name) continue;
+    seen.add(item.id);
+    players.push({ id: item.id, name: name });
+    if (players.length === MAX_PLAYERS) break;
+  }
+  return players;
+}
+
+function nextPlayerId(players, saved) {
+  const maxId = players.reduce((max, player) => Math.max(max, player.id), 0);
+  const candidate = Number.isInteger(saved) ? saved : 1;
+  return Math.max(maxId + 1, candidate, 1);
+}
+
+function validate(data, players, phase) {
+  const ids = players.map((player) => player.id);
+  if (typeof data.word !== 'string' || data.word.length < 1 || data.word.length > 40) throw new Error('word');
+  if (typeof data.hint !== 'string' || data.hint.length < 1 || data.hint.length > 40) throw new Error('hint');
+  if (!ids.includes(data.imposterId)) throw new Error('imposter');
+  if (!sameMembers(data.speakingOrder, ids)) throw new Error('order');
+  if (!Number.isInteger(data.cardIndex) || data.cardIndex < 0 || data.cardIndex > ids.length) throw new Error('card');
+  if (phase === 'pass-card' && data.cardIndex >= ids.length) throw new Error('card');
+  if (!Array.isArray(data.counts)) throw new Error('votes');
+  const tieIds = data.tiebreakIds;
+  const tieCounts = Array.isArray(data.tieCounts) ? data.tieCounts : [];
+  if (phase === 'pass-card') {
+    if (data.counts.length || tieIds) throw new Error('votes');
+    return;
+  }
+  if (phase === 'tally') {
+    if (tieIds) throw new Error('votes');
+    const judged = ImposterLogic.judgeCounts(ids, data.counts);
+    if (judged.sum >= ids.length) throw new Error('votes');
+    return;
+  }
+  if (phase === 'tally-tie') {
+    const first = ImposterLogic.judgeCounts(ids, data.counts);
+    if (first.sum !== ids.length || first.kind !== 'tie' || !first.tiedIds.includes(data.imposterId)) {
+      throw new Error('tie');
+    }
+    if (!Array.isArray(tieIds) || idKey(first.tiedIds) !== idKey(tieIds)) throw new Error('tie');
+    const second = ImposterLogic.judgeCounts(tieIds, tieCounts);
+    if (second.sum >= ids.length) throw new Error('tie');
+    return;
+  }
+  if (phase === 'result') {
+    ImposterLogic.settleCounts(ids, data.counts, tieIds, tieCounts, data.imposterId);
+    return;
+  }
+  throw new Error('phase');
+}
+
+function scoreState(data, keepRound) {
+  return {
+    sessionScores: cleanScoreMap(data && data.sessionScores),
+    roundPoints: keepRound ? cleanScoreMap(data && data.roundPoints) : {},
+    roundAwarded: Boolean(keepRound && data && data.roundAwarded),
+    roundId: keepRound && data && typeof data.roundId === 'string' ? data.roundId : null,
+  };
+}
+
+function applySaved(data) {
+  const players = normalizePlayers(data && data.players);
+  const fresh = blank(players, nextPlayerId(players, data && data.nextId));
+  if (!data || data.phase === 'setup' || data.phase === 'board') {
+    return Object.assign(fresh, scoreState(data, false), { phase: data && data.phase === 'board' ? 'board' : 'setup' });
+  }
+  const phase = ImposterLogic.publicPhase(data.phase);
+  if (!PLAYING.has(phase)) return Object.assign(fresh, scoreState(data, false));
+  const counts = phase === 'tally' && (!Array.isArray(data.counts) || data.counts.length !== players.length)
+    ? players.map(() => 0)
+    : data.counts;
+  const saved = Object.assign({}, data, { counts: counts });
+  try {
+    validate(saved, players, phase);
+  } catch (err) {
+    return Object.assign(fresh, scoreState(data, false));
+  }
+  return Object.assign({
+    phase: phase,
+    players: players,
+    nextId: fresh.nextId,
+    imposterId: data.imposterId,
+    word: data.word,
+    hint: data.hint,
+    lastKey: data.hint + '\n' + data.word,
+    cardIndex: data.cardIndex,
+    speakingOrder: data.speakingOrder.slice(),
+    counts: counts.slice(),
+    tiebreakIds: Array.isArray(data.tiebreakIds) ? data.tiebreakIds.slice() : null,
+    tieCounts: Array.isArray(data.tieCounts) ? data.tieCounts.slice() : [],
+    confirm: null,
+    draft: '',
+    formError: '',
+  }, scoreState(data, true));
+}
+
+function clearSecret() {
+  const players = state.players;
+  const nextId = state.nextId;
+  const lastKey = state.lastKey;
+  const sessionScores = state.sessionScores;
+  state = blank(players, nextId);
+  state.lastKey = lastKey;
+  state.sessionScores = sessionScores || {};
+}
+
+function setupStatus() {
+  if (state.formError) return state.formError;
+  if (state.players.length >= MAX_PLAYERS) return '10 players is the full table.';
+  const missing = 3 - state.players.length;
+  if (missing === 1) return 'Add 1 more player.';
+  if (missing > 1) return 'Add ' + missing + ' more players.';
+  return 'The phone will go around in this order.';
+}
+
+function addPlayer(raw) {
+  const name = String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 20);
+  if (!name) return;
+  if (state.players.length >= MAX_PLAYERS) {
+    state.formError = '10 players is the full table.';
+    state.draft = name;
+    render();
+    return;
+  }
+  const exists = state.players.some((player) => player.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+  if (exists) {
+    state.formError = 'That name is already in.';
+    state.draft = name;
+    render();
+    return;
+  }
+  state.players.push({ id: state.nextId, name: name });
+  state.nextId += 1;
+  state.draft = '';
+  state.formError = '';
+  state.confirm = null;
+  save();
+  render();
+}
+
+function movePlayer(index, direction) {
+  if (state.phase !== 'setup') return;
+  const next = index + direction;
+  if (next < 0 || next >= state.players.length) return;
+  const players = state.players.slice();
+  const [item] = players.splice(index, 1);
+  players.splice(next, 0, item);
+  state.players = players;
+  save();
+  render();
+}
+
+function removePlayer(id) {
+  if (state.phase !== 'setup') return;
+  state.players = state.players.filter((player) => player.id !== id);
+  state.formError = '';
+  save();
+  render();
+}
+
+function startRound() {
+  if (state.players.length < 3) return;
+  const pick = ImposterLogic.pickEntry(window.WORD_PACK, state.lastKey, ImposterLogic.randomInt);
+  const ids = state.players.map((player) => player.id);
+  state.imposterId = ids[ImposterLogic.randomInt(ids.length)];
+  state.word = pick.word;
+  state.hint = pick.hint;
+  state.lastKey = pick.key;
+  state.speakingOrder = ImposterLogic.shuffle(ids, ImposterLogic.randomInt);
+  state.cardIndex = 0;
+  state.counts = [];
+  state.tiebreakIds = null;
+  state.tieCounts = [];
+  state.confirm = null;
+  state.roundPoints = {};
+  state.roundAwarded = false;
+  state.roundId = String(Date.now());
+  state.phase = 'pass-card';
+  save();
+  render();
+}
+
+function endGame() {
+  clearSecret();
+  state.draft = '';
+  state.formError = '';
+  save();
+  render();
+}
+
+function arm(name, fn) {
+  if (state.confirm !== name) {
+    state.confirm = name;
+    render();
+    return;
+  }
+  state.confirm = null;
+  fn();
+}
+
+function openCard() {
+  if (state.phase !== 'pass-card') return;
+  state.confirm = null;
+  state.phase = 'card';
+  save();
+  render();
+}
+
+function hideCard() {
+  if (state.phase !== 'card') return;
+  state.cardIndex += 1;
+  state.confirm = null;
+  if (state.cardIndex >= state.players.length) {
+    state.counts = state.players.map(() => 0);
+    state.tiebreakIds = null;
+    state.tieCounts = [];
+    state.phase = 'tally';
+  } else {
+    state.phase = 'pass-card';
+  }
+  save();
+  render();
+}
+
+function passCardsAgain() {
+  if (!state.word || state.imposterId == null) return;
+  state.confirm = null;
+  state.cardIndex = 0;
+  state.counts = [];
+  state.tiebreakIds = null;
+  state.tieCounts = [];
+  state.phase = 'pass-card';
+  save();
+  render();
+}
+
+function changeCount(id, delta) {
+  const tie = state.phase === 'tally-tie';
+  if (state.phase !== 'tally' && !tie) return;
+  const ids = tie ? state.tiebreakIds : playerIds();
+  const counts = tie ? state.tieCounts : state.counts;
+  const index = ids.indexOf(id);
+  if (index < 0) return;
+  const nextValue = counts[index] + delta;
+  if (!Number.isInteger(nextValue) || nextValue < 0) return;
+  const total = countTotal(counts) - counts[index] + nextValue;
+  if (total > state.players.length) return;
+  counts[index] = nextValue;
+  if (total < state.players.length) {
+    save();
+    render();
+    return;
+  }
+  if (tie) {
+    enterResult();
+    return;
+  }
+  const judged = ImposterLogic.judgeCounts(ids, counts);
+  if (judged.kind === 'tie' && judged.tiedIds.includes(state.imposterId)) {
+    state.tiebreakIds = judged.tiedIds.slice();
+    state.tieCounts = judged.tiedIds.map(() => 0);
+    state.phase = 'tally-tie';
+    save();
+    render();
+    return;
+  }
+  state.tiebreakIds = null;
+  state.tieCounts = [];
+  enterResult();
+}
+
+function enterResult() {
+  state.phase = 'result';
+  awardRound();
+  save();
+  render();
+}
+
+function awardRound() {
+  if (state.roundAwarded) return;
+  const ids = playerIds();
+  const outcome = ImposterLogic.settleCounts(
+    ids,
+    state.counts,
+    state.tiebreakIds,
+    state.tieCounts,
+    state.imposterId,
+  );
+  const roundPoints = {};
+  ids.forEach((id) => {
+    const key = scoreKey(nameOf(id));
+    const gained = ImposterLogic.playerRoundPoints(ids.length, id === state.imposterId, outcome.imposterWon);
+    roundPoints[key] = gained;
+    state.sessionScores[key] = roundTenths((state.sessionScores[key] || 0) + gained);
+  });
+  state.roundPoints = roundPoints;
+  state.roundAwarded = true;
+  if (!state.roundId) state.roundId = String(Date.now());
+  rememberRound(outcome.imposterWon, roundPoints);
+  postRound(outcome.imposterWon, roundPoints);
+}
+
+function roundRecord(imposterWon, roundPoints) {
+  return {
+    id: state.roundId,
+    at: new Date().toISOString(),
+    imposterWon: Boolean(imposterWon),
+    scores: state.players.map((player) => ({
+      name: player.name,
+      points: roundTenths(roundPoints[scoreKey(player.name)] || 0),
+    })),
+  };
+}
+
+function rememberRound(imposterWon, roundPoints) {
+  ImposterSheet.rememberLocal(roundRecord(imposterWon, roundPoints));
+}
+
+function postRound(imposterWon, roundPoints) {
+  ImposterSheet.send(roundRecord(imposterWon, roundPoints)).catch(() => {});
+}
+
+function refreshBoard() {
+  const request = ++boardRequest;
+  if (!ImposterSheet.url()) {
+    state.remoteBoard = null;
+    state.boardStatus = '';
+    return;
+  }
+  state.boardStatus = 'Reading the sheet…';
+  ImposterSheet.read()
+    .then((board) => {
+      if (request !== boardRequest || state.phase !== 'board') return;
+      state.remoteBoard = board;
+      state.boardStatus = '';
+      render();
+    })
+    .catch(() => {
+      if (request !== boardRequest || state.phase !== 'board') return;
+      state.boardStatus = 'The sheet did not answer. Check the web app link.';
+      render();
+    });
+}
+
+function connectSheet(raw) {
+  const checked = ImposterSheet.checkLink(raw);
+  state.sheetDraft = checked.url;
+  if (!checked.ok) {
+    state.boardStatus = checked.message;
+    render();
+    return;
+  }
+  try {
+    ImposterSheet.saveUrl(checked.url);
+  } catch (err) {
+    state.boardStatus = 'This browser blocked saving the link.';
+    render();
+    return;
+  }
+  state.remoteBoard = null;
+  state.confirm = null;
+  render();
+  refreshBoard();
+}
+
+function clearBoard() {
+  if (state.confirm !== 'clear-board') {
+    state.confirm = 'clear-board';
+    render();
+    return;
+  }
+  state.confirm = null;
+  ImposterSheet.clearLocal();
+  if (!ImposterSheet.url()) {
+    state.remoteBoard = null;
+    render();
+    return;
+  }
+  state.boardStatus = 'Clearing the sheet…';
+  render();
+  ImposterSheet.send({ clear: true })
+    .then(() => refreshBoard())
+    .catch(() => {
+      state.boardStatus = 'The sheet did not clear.';
+      render();
+    });
+}
+
+function progressLabel() {
+  return 'Card ' + (state.cardIndex + 1) + ' of ' + state.players.length;
+}
+
+function resultDetail(outcome) {
+  if (outcome.reason === 'tie') return 'The second vote was tied, so the imposter gets away.';
+  if (outcome.reason === 'miss') return 'The top votes were tied, and none of them was the imposter.';
+  if (outcome.usedTiebreak && outcome.imposterWon) return 'The second vote landed on someone else.';
+  if (outcome.usedTiebreak) return 'The second vote landed on the imposter.';
+  if (outcome.imposterWon) return 'The vote landed on someone else.';
+  return 'The vote landed on the imposter.';
+}
+
+function renderSetup() {
+  const input = h('input', {
+    type: 'text',
+    maxlength: '20',
+    placeholder: 'Name',
+    value: state.draft,
+    autocomplete: 'off',
+    autocapitalize: 'words',
+    spellcheck: 'false',
+    class: 'name-field',
+    'aria-label': 'Player name',
+    'aria-describedby': 'setup-status',
+    enterkeyhint: 'done',
+  });
+  input.addEventListener('input', () => {
+    state.draft = input.value;
+    if (!state.formError) return;
+    state.formError = '';
+    const status = document.getElementById('setup-status');
+    if (!status) return;
+    status.textContent = setupStatus();
+    status.className = 'status';
+    status.setAttribute('role', 'status');
+  });
+  const form = h('form', { class: 'add-row' },
+    input,
+    h('button', {
+      class: 'btn primary add',
+      type: 'submit',
+      disabled: state.players.length >= MAX_PLAYERS,
+    }, 'Add'),
+  );
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    act(() => addPlayer(input.value))();
+  });
+  const roster = state.players.map((player, index) => h('div', { class: 'player', role: 'listitem' },
+    h('span', { class: 'seat' }, String(index + 1)),
+    h('span', { class: 'who', translate: 'no' }, player.name),
+    sessionScore(player.name) > 0 ? pointsLabel(player.name) : null,
+    h('button', {
+      class: 'btn tiny',
+      type: 'button',
+      disabled: index === 0,
+      'aria-label': 'Move ' + player.name + ' earlier',
+      onClick: act(() => movePlayer(index, -1)),
+    }, '↑'),
+    h('button', {
+      class: 'btn tiny',
+      type: 'button',
+      disabled: index === state.players.length - 1,
+      'aria-label': 'Move ' + player.name + ' later',
+      onClick: act(() => movePlayer(index, 1)),
+    }, '↓'),
+    h('button', {
+      class: 'btn tiny',
+      type: 'button',
+      'aria-label': 'Remove ' + player.name,
+      onClick: act(() => removePlayer(player.id)),
+    }, '×'),
+  ));
+  return screen('setup-screen',
+    h('h1', { class: 'title' }, 'Imposter'),
+    h('p', { class: 'lede' }, 'One word. One person out of the loop.'),
+    h('div', { class: 'rules' }, RULES.map((rule, index) => h('p', { class: 'rule' },
+      h('span', { class: 'n', 'aria-hidden': 'true' }, String(index + 1)),
+      h('span', null, rule),
+    ))),
+    state.players.length
+      ? h('div', { class: 'roster', role: 'list', 'aria-label': 'Players' }, roster)
+      : null,
+    form,
+    h('p', {
+      id: 'setup-status',
+      class: state.formError ? 'status alert' : 'status',
+      role: state.formError ? 'alert' : 'status',
+    }, setupStatus()),
+    h('div', { class: 'actions' },
+      h('button', {
+        class: 'btn primary',
+        type: 'button',
+        disabled: state.players.length < 3,
+        onClick: act(startRound),
+      }, 'Deal the cards'),
+      h('button', { class: 'btn text', type: 'button', onClick: act(openBoard) }, 'Leaderboard'),
+    ),
+  );
+}
+
+function renderPass() {
+  const player = requirePlayer();
+  return screen('pass-screen',
+    h('p', { class: 'brand' }, 'Imposter'),
+    h('p', { class: 'eyebrow' }, 'Pass the phone'),
+    h('h1', { class: 'pass-name', translate: 'no' }, player.name),
+    h('p', { class: 'progress' }, progressLabel()),
+    h('p', { class: 'note' }, 'Look only when it is your turn.'),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', type: 'button', onClick: act(openCard) }, "I'm " + player.name),
+      h('button', {
+        class: 'btn text',
+        type: 'button',
+        onClick: act(() => arm('end', endGame)),
+      }, state.confirm === 'end' ? 'Tap again to end the game' : 'End game'),
+    ),
+  );
+}
+
+function renderCard() {
+  if (state.imposterId == null || typeof state.word !== 'string' || typeof state.hint !== 'string') {
+    throw new Error('card');
+  }
+  const player = requirePlayer();
+  const isImposter = player.id === state.imposterId;
+  const last = state.cardIndex >= state.players.length - 1;
+  const secret = h('article', { class: isImposter ? 'secret-card is-imposter' : 'secret-card' },
+    h('p', { class: 'eyebrow' }, 'Hint'),
+    h('p', { class: 'hint', translate: 'no' }, state.hint),
+    isImposter
+      ? h('p', { class: 'stamp' }, 'Imposter')
+      : h('p', { class: 'word', translate: 'no' }, state.word),
+    h('p', { class: 'note' }, isImposter
+      ? 'You do not know the word. Say something that could fit the hint.'
+      : 'Give one short clue out loud. Do not say the word.'),
+  );
+  return screen('card-screen',
+    h('p', { class: 'brand' }, 'Imposter'),
+    secret,
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', type: 'button', onClick: act(hideCard) },
+        last ? 'Hide and count votes' : 'Hide and pass on'),
+    ),
+  );
+}
+
+function votesLeftLabel(left) {
+  if (left === 1) return '1 vote left. The round ends on the last one.';
+  return left + ' votes left. The round ends when they are all in.';
+}
+
+function renderCount() {
+  const tie = state.phase === 'tally-tie';
+  const ids = tie ? state.tiebreakIds : playerIds();
+  const counts = tie ? state.tieCounts : state.counts;
+  if (!ids || ids.length < 2 || !counts || counts.length !== ids.length) throw new Error('vote');
+  const left = state.players.length - countTotal(counts);
+  return screen('count-screen',
+    h('p', { class: 'brand' }, 'Imposter'),
+    h('p', { class: 'eyebrow' }, tie ? 'Vote again' : 'Pointing'),
+    h('h1', { class: 'headline' }, 'Count the votes'),
+    h('p', { class: 'note' }, tie
+      ? 'The first vote was tied. Count votes for ' + joinNames(ids) + '.'
+      : 'Add a vote each time someone points.'),
+    h('div', { class: 'counters' }, ids.map((id, index) => h('div', { class: 'counter' },
+      h('span', { class: 'who', translate: 'no' }, nameOf(id)),
+      pointsLabel(nameOf(id)),
+      h('button', {
+        class: 'btn step',
+        type: 'button',
+        disabled: counts[index] === 0,
+        'aria-label': 'Remove a vote for ' + nameOf(id),
+        onClick: act(() => changeCount(id, -1)),
+      }, '−'),
+      h('span', { class: 'n' }, String(counts[index])),
+      h('button', {
+        class: 'btn step plus',
+        type: 'button',
+        'aria-label': 'Add a vote for ' + nameOf(id),
+        onClick: act(() => changeCount(id, 1)),
+      }, '+'),
+    ))),
+    h('p', { class: 'progress' }, votesLeftLabel(left)),
+    h('div', { class: 'actions' },
+      tie
+        ? null
+        : h('button', { class: 'btn text', type: 'button', onClick: act(passCardsAgain) }, 'Pass the cards again'),
+      h('button', {
+        class: 'btn text',
+        type: 'button',
+        onClick: act(() => arm('end', endGame)),
+      }, state.confirm === 'end' ? 'Tap again to end the game' : 'End game'),
+    ),
+  );
+}
+
+function renderTally(row, maxVotes) {
+  const isImposter = row.id === state.imposterId;
+  const fill = h('span', { class: 'fill' });
+  fill.style.width = (row.votes / maxVotes) * 100 + '%';
+  return h('div', { class: isImposter ? 'tally is-imposter' : 'tally' },
+    h('div', { class: 'who-line' },
+      h('span', { class: 'who', translate: 'no' }, nameOf(row.id)),
+      isImposter ? h('span', { class: 'tag' }, 'Imposter') : null,
+    ),
+    h('span', { class: 'count' }, String(row.votes)),
+    h('div', { class: 'track', 'aria-hidden': 'true' }, fill),
+  );
+}
+
+function renderResult() {
+  const ids = state.players.map((player) => player.id);
+  const outcome = ImposterLogic.settleCounts(
+    ids,
+    state.counts,
+    state.tiebreakIds,
+    state.tieCounts,
+    state.imposterId,
+  );
+  const maxVotes = outcome.counts.reduce((max, row) => Math.max(max, row.votes), 0) || 1;
+  const rows = outcome.counts.slice().sort((left, right) => right.votes - left.votes || seatOf(left.id) - seatOf(right.id));
+  const imposterName = nameOf(state.imposterId);
+  return screen(outcome.imposterWon ? 'result-screen escaped' : 'result-screen caught',
+    h('p', { class: 'brand' }, 'Imposter'),
+    h('h1', { class: outcome.imposterWon ? 'headline escaped' : 'headline caught' },
+      outcome.imposterWon ? 'Imposter wins' : 'Players win'),
+    h('p', { class: 'note' }, resultDetail(outcome)),
+    h('p', { class: 'reveal-who' }, 'The imposter was ', h('strong', { translate: 'no' }, imposterName), '.'),
+    h('article', { class: 'secret-card reveal' },
+      h('p', { class: 'eyebrow' }, 'The word'),
+      h('p', { class: 'hint', translate: 'no' }, state.hint),
+      h('p', { class: 'word', translate: 'no' }, state.word),
+    ),
+    h('h2', { class: 'tally-title' }, 'Points'),
+    renderScoreboard(),
+    h('h2', { class: 'tally-title' }, outcome.usedTiebreak ? 'Second vote' : 'Votes'),
+    h('div', { class: 'tally-list' }, rows.map((row) => renderTally(row, maxVotes))),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', type: 'button', onClick: act(startRound) }, 'Next round'),
+      h('button', { class: 'btn ghost', type: 'button', onClick: act(endGame) }, 'Edit players'),
+      h('button', { class: 'btn text', type: 'button', onClick: act(openBoard) }, 'Leaderboard'),
+    ),
+  );
+}
+
+function renderScoreboard() {
+  const rows = state.players.slice().sort((left, right) => {
+    const diff = sessionScore(right.name) - sessionScore(left.name);
+    return diff || seatOf(left.id) - seatOf(right.id);
+  });
+  return h('div', { class: 'scoreboard' },
+    h('div', { class: 'score-head' },
+      h('span', null, 'Name'),
+      h('span', null, 'Round'),
+      h('span', null, 'Session'),
+    ),
+    rows.map((player) => {
+      const gained = roundTenths(state.roundPoints[scoreKey(player.name)] || 0);
+      return h('div', { class: 'score-row' },
+        h('span', { class: 'who', translate: 'no' }, player.name),
+        h('span', { class: gained > 0 ? 'num gain' : 'num zero' }, '+' + formatPoints(gained)),
+        h('span', { class: 'num' }, formatPoints(sessionScore(player.name))),
+      );
+    }),
+  );
+}
+
+function openBoard() {
+  state.confirm = null;
+  state.phase = 'board';
+  state.sheetDraft = ImposterSheet.url();
+  state.remoteBoard = null;
+  state.boardStatus = ImposterSheet.url() ? 'Reading the sheet…' : '';
+  save();
+  render();
+  refreshBoard();
+}
+
+function renderBoard() {
+  const connected = Boolean(ImposterSheet.url());
+  const board = connected && state.remoteBoard ? state.remoteBoard : ImposterSheet.loadLocal();
+  const leaders = Object.keys(board.players)
+    .map((key) => board.players[key])
+    .sort((left, right) => right.points - left.points || left.name.localeCompare(right.name));
+  const showLocal = !connected;
+  const urlInput = h('input', {
+    type: 'url',
+    placeholder: 'https://script.google.com/macros/s/…/exec',
+    value: state.sheetDraft || '',
+    'aria-label': 'Google sheet web app link',
+    spellcheck: 'false',
+  });
+  urlInput.addEventListener('input', () => {
+    state.sheetDraft = urlInput.value;
+  });
+  const linkForm = h('form', { class: 'add-row' },
+    urlInput,
+    h('button', { class: 'btn primary add', type: 'submit' }, 'Save'),
+  );
+  linkForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    act(() => connectSheet(urlInput.value))();
+  });
+  return screen('board-screen',
+    h('p', { class: 'brand' }, 'Imposter'),
+    h('h1', { class: 'headline' }, 'Leaderboard'),
+    h('p', { class: 'note' }, connected
+      ? 'Saved in imposter_scores. A catch is 1 each. An escape is half the other players.'
+      : 'Paste the web app link for the imposter_scores sheet. Until then, scores stay on this phone.'),
+    linkForm,
+    state.boardStatus ? h('p', { class: 'status alert', role: 'status' }, state.boardStatus) : null,
+    leaders.length && (showLocal || state.remoteBoard)
+      ? h('div', { class: 'scoreboard' }, leaders.map((player, index) => h('div', { class: 'score-row board-row' },
+        h('span', { class: 'who', translate: 'no' }, (index + 1) + '. ' + player.name),
+        h('span', { class: 'num' }, formatPoints(player.points)),
+      )))
+      : null,
+    !leaders.length && !state.boardStatus
+      ? h('p', { class: 'note' }, 'No finished rounds yet.')
+      : null,
+    board.history.length && (showLocal || state.remoteBoard)
+      ? h('h2', { class: 'tally-title' }, 'Recent rounds')
+      : null,
+    h('div', { class: 'history' }, (showLocal || state.remoteBoard) ? board.history.map((item) => h('div', { class: 'history-item' },
+      h('p', { class: 'history-title' }, item.imposterWon ? 'Imposter got away' : 'Imposter caught'),
+      h('p', { class: 'note' }, (item.scores || []).map((score) => score.name + ' +' + formatPoints(score.points)).join(' · ')),
+    )) : []),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', type: 'button', onClick: act(endGame) }, 'Back to players'),
+      leaders.length
+        ? h('button', {
+          class: 'btn text',
+          type: 'button',
+          onClick: act(clearBoard),
+        }, state.confirm === 'clear-board' ? 'Tap again to clear history' : 'Clear history')
+        : null,
+    ),
+  );
+}
+
+function renderError() {
+  return screen('error-screen',
+    h('p', { class: 'brand' }, 'Imposter'),
+    h('h1', { class: 'headline' }, 'Something broke'),
+    h('p', { class: 'note' }, 'This round hit a problem. End it and deal again.'),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', type: 'button', onClick: act(endGame) }, 'End game'),
+    ),
+  );
+}
+
+function view() {
+  switch (state.phase) {
+    case 'setup': return renderSetup();
+    case 'pass-card': return renderPass();
+    case 'card': return renderCard();
+    case 'tally':
+    case 'tally-tie':
+      return renderCount();
+    case 'result': return renderResult();
+    case 'board': return renderBoard();
+    default:
+      clearSecret();
+      save();
+      return renderSetup();
+  }
+}
+
+function render() {
+  let node;
+  try {
+    node = view();
+  } catch (err) {
+    console.error(err);
+    node = renderError();
+  }
+  mount(node);
+}
+
+function boot() {
+  if (!window.ImposterLogic || !window.ImposterSheet || !Array.isArray(window.WORD_PACK)) {
+    document.getElementById('app').replaceChildren(
+      Object.assign(document.createElement('p'), { textContent: 'The game files did not load.' }),
+    );
+    return;
+  }
+  const saved = loadRaw();
+  if (saved) state = applySaved(saved);
+  if (state.phase === 'board') {
+    state.sheetDraft = ImposterSheet.url();
+    if (ImposterSheet.url()) state.boardStatus = 'Reading the sheet…';
+  }
+  render();
+  if (state.phase === 'board') refreshBoard();
+}
+
+boot();
