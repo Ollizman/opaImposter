@@ -1,3 +1,5 @@
 .DS_Store
 Thumbs.db
 desktop.ini
+words_*.tsv
+words_*.xlsx

@@ -10,8 +10,8 @@ Open `index.html` on a computer, or the GitHub Pages link on a phone. One phone 
 2. Deal the cards and pass the phone. Each person opens only their own card.
 3. Everyone sees a hint. Everyone except the imposter also sees the word.
 4. Each person says one short clue out loud and does not say the word.
-5. After the last card, the phone shows the vote count. Add or remove a vote as people point. The count stops when it matches the number of players.
-6. If the imposter gets the most votes, the other players win and each scores 1. If the imposter gets away, they score half the number of other players, to one decimal. The result shows the round and the session total. A leaderboard is saved on the phone.
+5. After the last card, COUNT THE VOTES IN THE PLAYER LIST ORDER. Plus adds the current person's vote. Minus takes back the last plus, and the next plus is that same person's vote again.
+6. A player who votes for the imposter scores 1 if the imposter is caught, and 0.5 if the imposter gets away. The imposter scores half the number of other players when they get away, to one decimal. The result shows the round and the session total. A leaderboard is saved on the phone.
 7. A tie that includes the imposter goes to a second vote between the tied players. If that vote ties again, the imposter wins. If the first tie does not include the imposter, the imposter wins straight away.
 
 Spoken clues stay in the room. They are not typed in. Refreshing the page during a card returns to the handoff screen.

@@ -56,6 +56,68 @@
     return pool[nextInt(pool.length)];
   }
 
+  function rememberedWords(memory) {
+    if (Array.isArray(memory)) {
+      const words = memory.filter((key) => typeof key === 'string');
+      const hints = [];
+      words.forEach((key) => {
+        const hint = key.split('\n')[0];
+        if (hint && !hints.includes(hint)) hints.push(hint);
+      });
+      return { words: words, hints: hints };
+    }
+    if (!memory || typeof memory !== 'object') return { words: [], hints: [] };
+    return {
+      words: Array.isArray(memory.words) ? memory.words : [],
+      hints: Array.isArray(memory.hints) ? memory.hints : [],
+    };
+  }
+
+  // Unused hints come first. A hint returns with a different word only after
+  // every hint that still has a word has been used. Words start over when none remain.
+  function drawWord(pack, memory, nextInt) {
+    const entries = [];
+    const seen = new Set();
+    for (const group of pack) {
+      if (!group || typeof group.hint !== 'string' || !Array.isArray(group.words)) continue;
+      for (const word of group.words) {
+        if (typeof word !== 'string' || !word) continue;
+        const key = group.hint + '\n' + word;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        entries.push({ hint: group.hint, word: word, key: key });
+      }
+    }
+    if (!entries.length) throw new Error('No words');
+    const remembered = rememberedWords(memory);
+    let usedWords = remembered.words.filter((key) => seen.has(key));
+    let usedHints = remembered.hints.filter((hint) => typeof hint === 'string' && entries.some((entry) => entry.hint === hint));
+    const used = new Set(usedWords);
+    let fresh = entries.filter((entry) => !used.has(entry.key));
+    if (!fresh.length) {
+      fresh = entries;
+      usedWords = [];
+      usedHints = [];
+    }
+    const hintsLeft = new Set(fresh.map((entry) => entry.hint));
+    usedHints = usedHints.filter((hint) => hintsLeft.has(hint));
+    let pool = fresh.filter((entry) => !usedHints.includes(entry.hint));
+    let nextHints = usedHints;
+    if (!pool.length) {
+      pool = fresh;
+      nextHints = [];
+    }
+    const pick = pool[nextInt(pool.length)];
+    const words = usedWords.concat(pick.key);
+    return {
+      hint: pick.hint,
+      word: pick.word,
+      key: pick.key,
+      usedKeys: words,
+      memory: { words: words, hints: nextHints.concat(pick.hint) },
+    };
+  }
+
   function judgeCounts(ids, values) {
     if (!Array.isArray(ids) || !Array.isArray(values) || values.length !== ids.length) {
       throw new Error('Vote is invalid');
@@ -136,9 +198,10 @@
     return Math.round(((playerCount - 1) / 2) * 10) / 10;
   }
 
-  function playerRoundPoints(playerCount, isImposter, imposterWon) {
-    if (imposterWon) return isImposter ? escapePoints(playerCount) : 0;
-    return isImposter ? 0 : 1;
+  function playerRoundPoints(playerCount, isImposter, imposterWon, votedCorrectly) {
+    if (isImposter) return imposterWon ? escapePoints(playerCount) : 0;
+    if (!votedCorrectly) return 0;
+    return imposterWon ? 0.5 : 1;
   }
 
   function publicPhase(phase) {
@@ -157,6 +220,7 @@
     randomInt: randomInt,
     shuffle: shuffle,
     pickEntry: pickEntry,
+    drawWord: drawWord,
     judgeCounts: judgeCounts,
     settleCounts: settleCounts,
     escapePoints: escapePoints,

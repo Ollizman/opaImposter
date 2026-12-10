@@ -95,6 +95,15 @@ button { cursor: pointer; }
 .eyebrow,
 .progress { color: var(--accent); }
 
+.guide {
+  margin: 0;
+  color: var(--accent);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+}
+
 .title,
 .headline,
 .pass-name,
@@ -345,17 +354,6 @@ button { cursor: pointer; }
   color: var(--paper-muted);
 }
 
-.secret-card.is-imposter {
-  background: var(--imposter);
-  color: var(--ink);
-}
-
-.secret-card.is-imposter .eyebrow { color: var(--accent); }
-
-.secret-card.is-imposter .hint { color: var(--ink); }
-
-.secret-card.is-imposter .note { color: #e4cfc3; }
-
 .secret-card.reveal {
   min-height: 0;
   box-shadow: none;
@@ -487,6 +485,16 @@ button { cursor: pointer; }
 .score-head span:nth-child(n + 2) { text-align: right; }
 
 .score-row .who { overflow-wrap: break-word; }
+
+.score-row .voted {
+  display: block;
+  margin-top: 0.1rem;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
 
 .score-row .num,
 .board-row .num {

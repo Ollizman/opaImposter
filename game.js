@@ -3,13 +3,14 @@
 const ImposterLogic = window.ImposterLogic;
 const ImposterSheet = window.ImposterSheet;
 const STORAGE_KEY = 'opa-imposter-v2';
+const USED_WORDS_KEY = 'opa-imposter-used-words';
 const MAX_PLAYERS = 10;
 const PLAYING = new Set(['pass-card', 'tally', 'tally-tie', 'result']);
 const RULES = [
   'Add everyone in the order they are sitting.',
   'Pass the phone. Each person looks only at their own card.',
   'One person is the imposter and does not see the word.',
-  'Give one short clue each, out loud, then point to vote.',
+  'Give one short clue each, out loud. Then vote in the same order.',
 ];
 
 let state = blank();
@@ -32,6 +33,8 @@ function blank(players = [], nextId = 1) {
     counts: [],
     tiebreakIds: null,
     tieCounts: [],
+    ballots: [],
+    tieBallots: [],
     confirm: null,
     draft: '',
     formError: '',
@@ -119,10 +122,6 @@ function playerIds() {
   return state.players.map((player) => player.id);
 }
 
-function countTotal(values) {
-  return values.reduce((sum, value) => sum + value, 0);
-}
-
 function scoreKey(name) {
   return String(name || '').trim().toLocaleLowerCase();
 }
@@ -154,6 +153,22 @@ function pointsLabel(name) {
   return h('span', { class: 'pts', title: 'Session total' }, formatPoints(sessionScore(name)));
 }
 
+function countsFromIds(candidateIds, ballots) {
+  return candidateIds.map((id) => ballots.filter((target) => target === id).length);
+}
+
+function countsFromPlayers(ballots) {
+  return countsFromIds(playerIds(), ballots || []);
+}
+
+function validBallot(voterIds, ballots, allowedIds, partial) {
+  if (!Array.isArray(ballots)) throw new Error('votes');
+  if (partial ? ballots.length >= voterIds.length : ballots.length !== voterIds.length) throw new Error('votes');
+  ballots.forEach((target) => {
+    if (!allowedIds.includes(target)) throw new Error('votes');
+  });
+}
+
 function idKey(list) {
   return list.map(Number).sort((left, right) => left - right).join(',');
 }
@@ -176,9 +191,11 @@ function snapshot() {
     hint: playing ? state.hint : null,
     cardIndex: playing ? state.cardIndex : 0,
     speakingOrder: playing ? state.speakingOrder : [],
-    counts: playing ? state.counts : [],
+    counts: playing ? countsFromPlayers(state.ballots) : [],
     tiebreakIds: playing ? state.tiebreakIds : null,
-    tieCounts: playing ? state.tieCounts : [],
+    tieCounts: playing && state.tiebreakIds ? countsFromIds(state.tiebreakIds, state.tieBallots) : [],
+    ballots: playing ? state.ballots : [],
+    tieBallots: playing ? state.tieBallots : [],
     sessionScores: state.sessionScores,
     roundPoints: playing ? state.roundPoints : {},
     roundAwarded: playing ? state.roundAwarded : false,
@@ -236,31 +253,38 @@ function validate(data, players, phase) {
   if (!sameMembers(data.speakingOrder, ids)) throw new Error('order');
   if (!Number.isInteger(data.cardIndex) || data.cardIndex < 0 || data.cardIndex > ids.length) throw new Error('card');
   if (phase === 'pass-card' && data.cardIndex >= ids.length) throw new Error('card');
-  if (!Array.isArray(data.counts)) throw new Error('votes');
+  const ballots = Array.isArray(data.ballots) ? data.ballots : null;
+  const tieBallots = Array.isArray(data.tieBallots) ? data.tieBallots : [];
   const tieIds = data.tiebreakIds;
-  const tieCounts = Array.isArray(data.tieCounts) ? data.tieCounts : [];
+  if (!ballots) throw new Error('votes');
   if (phase === 'pass-card') {
-    if (data.counts.length || tieIds) throw new Error('votes');
+    if (ballots.length || tieIds) throw new Error('votes');
     return;
   }
   if (phase === 'tally') {
     if (tieIds) throw new Error('votes');
-    const judged = ImposterLogic.judgeCounts(ids, data.counts);
-    if (judged.sum >= ids.length) throw new Error('votes');
+    validBallot(ids, ballots, ids, true);
     return;
   }
   if (phase === 'tally-tie') {
-    const first = ImposterLogic.judgeCounts(ids, data.counts);
+    validBallot(ids, ballots, ids, false);
+    const first = ImposterLogic.judgeCounts(ids, countsFromIds(ids, ballots));
     if (first.sum !== ids.length || first.kind !== 'tie' || !first.tiedIds.includes(data.imposterId)) {
       throw new Error('tie');
     }
     if (!Array.isArray(tieIds) || idKey(first.tiedIds) !== idKey(tieIds)) throw new Error('tie');
-    const second = ImposterLogic.judgeCounts(tieIds, tieCounts);
-    if (second.sum >= ids.length) throw new Error('tie');
+    validBallot(ids, tieBallots, tieIds, true);
     return;
   }
   if (phase === 'result') {
-    ImposterLogic.settleCounts(ids, data.counts, tieIds, tieCounts, data.imposterId);
+    validBallot(ids, ballots, ids, false);
+    const counts = countsFromIds(ids, ballots);
+    let tieCounts = [];
+    if (tieIds) {
+      validBallot(ids, tieBallots, tieIds, false);
+      tieCounts = countsFromIds(tieIds, tieBallots);
+    }
+    ImposterLogic.settleCounts(ids, counts, tieIds, tieCounts, data.imposterId);
     return;
   }
   throw new Error('phase');
@@ -284,10 +308,9 @@ function applySaved(data) {
   }
   const phase = ImposterLogic.publicPhase(data.phase);
   if (!PLAYING.has(phase)) return Object.assign(fresh, scoreState(data, false));
-  const counts = phase === 'tally' && (!Array.isArray(data.counts) || data.counts.length !== players.length)
-    ? players.map(() => 0)
-    : data.counts;
-  const saved = Object.assign({}, data, { counts: counts });
+  const ballots = Array.isArray(data.ballots) ? data.ballots : [];
+  const tieBallots = Array.isArray(data.tieBallots) ? data.tieBallots : [];
+  const saved = Object.assign({}, data, { ballots: ballots, tieBallots: tieBallots });
   try {
     validate(saved, players, phase);
   } catch (err) {
@@ -303,9 +326,11 @@ function applySaved(data) {
     lastKey: data.hint + '\n' + data.word,
     cardIndex: data.cardIndex,
     speakingOrder: data.speakingOrder.slice(),
-    counts: counts.slice(),
+    counts: [],
     tiebreakIds: Array.isArray(data.tiebreakIds) ? data.tiebreakIds.slice() : null,
-    tieCounts: Array.isArray(data.tieCounts) ? data.tieCounts.slice() : [],
+    tieCounts: [],
+    ballots: ballots.slice(),
+    tieBallots: tieBallots.slice(),
     confirm: null,
     draft: '',
     formError: '',
@@ -389,6 +414,36 @@ function activePack() {
   return window.WORD_PACK;
 }
 
+function usedPackId() {
+  const packs = state.wordPacks || [];
+  const chosen = packs.find((pack) => pack.id === state.wordPackId);
+  if (chosen && chosen.categories.length) return chosen.id;
+  return 'builtin';
+}
+
+function loadUsedWords(packId) {
+  try {
+    const data = JSON.parse(localStorage.getItem(USED_WORDS_KEY));
+    const saved = data && data[packId];
+    if (Array.isArray(saved) || (saved && typeof saved === 'object')) return saved;
+    return { words: [], hints: [] };
+  } catch (err) {
+    return { words: [], hints: [] };
+  }
+}
+
+function saveUsedWords(packId, memory) {
+  try {
+    const raw = localStorage.getItem(USED_WORDS_KEY);
+    const data = raw ? JSON.parse(raw) : {};
+    const saved = data && typeof data === 'object' ? data : {};
+    saved[packId] = memory;
+    localStorage.setItem(USED_WORDS_KEY, JSON.stringify(saved));
+  } catch (err) {
+    // The round still uses a word if the phone cannot store the list.
+  }
+}
+
 function choosePack(id) {
   state.wordPackId = id;
   save();
@@ -434,7 +489,9 @@ function refreshWords() {
 
 function startRound() {
   if (state.players.length < 3) return;
-  const pick = ImposterLogic.pickEntry(activePack(), state.lastKey, ImposterLogic.randomInt);
+  const packId = usedPackId();
+  const pick = ImposterLogic.drawWord(activePack(), loadUsedWords(packId), ImposterLogic.randomInt);
+  saveUsedWords(packId, pick.memory);
   const ids = state.players.map((player) => player.id);
   state.imposterId = ids[ImposterLogic.randomInt(ids.length)];
   state.word = pick.word;
@@ -442,9 +499,9 @@ function startRound() {
   state.lastKey = pick.key;
   state.speakingOrder = ImposterLogic.shuffle(ids, ImposterLogic.randomInt);
   state.cardIndex = 0;
-  state.counts = [];
+  state.ballots = [];
   state.tiebreakIds = null;
-  state.tieCounts = [];
+  state.tieBallots = [];
   state.confirm = null;
   state.roundPoints = {};
   state.roundAwarded = false;
@@ -485,9 +542,9 @@ function hideCard() {
   state.cardIndex += 1;
   state.confirm = null;
   if (state.cardIndex >= state.players.length) {
-    state.counts = state.players.map(() => 0);
+    state.ballots = [];
     state.tiebreakIds = null;
-    state.tieCounts = [];
+    state.tieBallots = [];
     state.phase = 'tally';
   } else {
     state.phase = 'pass-card';
@@ -500,9 +557,9 @@ function passCardsAgain() {
   if (!state.word || state.imposterId == null) return;
   state.confirm = null;
   state.cardIndex = 0;
-  state.counts = [];
+  state.ballots = [];
   state.tiebreakIds = null;
-  state.tieCounts = [];
+  state.tieBallots = [];
   state.phase = 'pass-card';
   save();
   render();
@@ -511,16 +568,19 @@ function passCardsAgain() {
 function changeCount(id, delta) {
   const tie = state.phase === 'tally-tie';
   if (state.phase !== 'tally' && !tie) return;
-  const ids = tie ? state.tiebreakIds : playerIds();
-  const counts = tie ? state.tieCounts : state.counts;
-  const index = ids.indexOf(id);
-  if (index < 0) return;
-  const nextValue = counts[index] + delta;
-  if (!Number.isInteger(nextValue) || nextValue < 0) return;
-  const total = countTotal(counts) - counts[index] + nextValue;
-  if (total > state.players.length) return;
-  counts[index] = nextValue;
-  if (total < state.players.length) {
+  const ballots = tie ? state.tieBallots : state.ballots;
+  const allowed = tie ? state.tiebreakIds : playerIds();
+  if (!allowed.includes(id)) return;
+  if (delta === -1) {
+    if (!ballots.length || ballots[ballots.length - 1] !== id) return;
+    ballots.pop();
+    save();
+    render();
+    return;
+  }
+  if (delta !== 1 || ballots.length >= state.players.length) return;
+  ballots.push(id);
+  if (ballots.length < state.players.length) {
     save();
     render();
     return;
@@ -529,17 +589,17 @@ function changeCount(id, delta) {
     enterResult();
     return;
   }
-  const judged = ImposterLogic.judgeCounts(ids, counts);
+  const judged = ImposterLogic.judgeCounts(playerIds(), countsFromPlayers(state.ballots));
   if (judged.kind === 'tie' && judged.tiedIds.includes(state.imposterId)) {
     state.tiebreakIds = judged.tiedIds.slice();
-    state.tieCounts = judged.tiedIds.map(() => 0);
+    state.tieBallots = [];
     state.phase = 'tally-tie';
     save();
     render();
     return;
   }
   state.tiebreakIds = null;
-  state.tieCounts = [];
+  state.tieBallots = [];
   enterResult();
 }
 
@@ -553,17 +613,21 @@ function enterResult() {
 function awardRound() {
   if (state.roundAwarded) return;
   const ids = playerIds();
+  const counts = countsFromPlayers(state.ballots);
+  const tieCounts = state.tiebreakIds ? countsFromIds(state.tiebreakIds, state.tieBallots) : [];
   const outcome = ImposterLogic.settleCounts(
     ids,
-    state.counts,
+    counts,
     state.tiebreakIds,
-    state.tieCounts,
+    tieCounts,
     state.imposterId,
   );
+  const deciding = outcome.usedTiebreak ? state.tieBallots : state.ballots;
   const roundPoints = {};
-  ids.forEach((id) => {
+  ids.forEach((id, index) => {
     const key = scoreKey(nameOf(id));
-    const gained = ImposterLogic.playerRoundPoints(ids.length, id === state.imposterId, outcome.imposterWon);
+    const votedCorrectly = deciding[index] === state.imposterId;
+    const gained = ImposterLogic.playerRoundPoints(ids.length, id === state.imposterId, outcome.imposterWon, votedCorrectly);
     roundPoints[key] = gained;
     state.sessionScores[key] = roundTenths((state.sessionScores[key] || 0) + gained);
   });
@@ -825,31 +889,37 @@ function votesLeftLabel(left) {
 function renderCount() {
   const tie = state.phase === 'tally-tie';
   const ids = tie ? state.tiebreakIds : playerIds();
-  const counts = tie ? state.tieCounts : state.counts;
-  if (!ids || ids.length < 2 || !counts || counts.length !== ids.length) throw new Error('vote');
-  const left = state.players.length - countTotal(counts);
+  const ballots = tie ? state.tieBallots : state.ballots;
+  if (!ids || ids.length < 2 || !Array.isArray(ballots) || ballots.length >= state.players.length) {
+    throw new Error('vote');
+  }
+  const counts = countsFromIds(ids, ballots);
+  const voter = state.players[ballots.length];
+  const lastId = ballots.length ? ballots[ballots.length - 1] : null;
+  const left = state.players.length - ballots.length;
   return screen('count-screen',
     h('p', { class: 'brand' }, 'Imposter'),
-    h('p', { class: 'eyebrow' }, tie ? 'Vote again' : 'Pointing'),
-    h('h1', { class: 'headline' }, 'Count the votes'),
+    h('p', { class: 'guide' }, 'COUNT THE VOTES IN THE PLAYER LIST ORDER.'),
+    h('p', { class: 'eyebrow' }, tie ? 'Vote again' : 'Now voting'),
+    h('h1', { class: 'headline', translate: 'no' }, voter.name),
     h('p', { class: 'note' }, tie
-      ? 'The first vote was tied. Count votes for ' + joinNames(ids) + '.'
-      : 'Add a vote each time someone points.'),
+      ? 'The first vote was tied. Plus records this vote for ' + joinNames(ids) + '. Minus takes back the last plus.'
+      : 'Plus records this vote. Minus takes back the last plus, then the next plus is this same vote again.'),
     h('div', { class: 'counters' }, ids.map((id, index) => h('div', { class: 'counter' },
       h('span', { class: 'who', translate: 'no' }, nameOf(id)),
       pointsLabel(nameOf(id)),
       h('button', {
         class: 'btn step',
         type: 'button',
-        disabled: counts[index] === 0,
-        'aria-label': 'Remove a vote for ' + nameOf(id),
+        disabled: id !== lastId,
+        'aria-label': 'Take back the last vote for ' + nameOf(id),
         onClick: act(() => changeCount(id, -1)),
       }, '−'),
       h('span', { class: 'n' }, String(counts[index])),
       h('button', {
         class: 'btn step plus',
         type: 'button',
-        'aria-label': 'Add a vote for ' + nameOf(id),
+        'aria-label': 'Add ' + voter.name + "'s vote for " + nameOf(id),
         onClick: act(() => changeCount(id, 1)),
       }, '+'),
     ))),
@@ -883,13 +953,15 @@ function renderTally(row, maxVotes) {
 
 function renderResult() {
   const ids = state.players.map((player) => player.id);
+  const tieCounts = state.tiebreakIds ? countsFromIds(state.tiebreakIds, state.tieBallots) : [];
   const outcome = ImposterLogic.settleCounts(
     ids,
-    state.counts,
+    countsFromPlayers(state.ballots),
     state.tiebreakIds,
-    state.tieCounts,
+    tieCounts,
     state.imposterId,
   );
+  const ballots = outcome.usedTiebreak ? state.tieBallots : state.ballots;
   const maxVotes = outcome.counts.reduce((max, row) => Math.max(max, row.votes), 0) || 1;
   const rows = outcome.counts.slice().sort((left, right) => right.votes - left.votes || seatOf(left.id) - seatOf(right.id));
   const imposterName = nameOf(state.imposterId);
@@ -905,7 +977,8 @@ function renderResult() {
       h('p', { class: 'word', translate: 'no' }, state.word),
     ),
     h('h2', { class: 'tally-title' }, 'Points'),
-    renderScoreboard(),
+    h('p', { class: 'note' }, 'A correct vote is 1 if the imposter is caught, and 0.5 if the imposter gets away.'),
+    renderScoreboard(ballots),
     h('h2', { class: 'tally-title' }, outcome.usedTiebreak ? 'Second vote' : 'Votes'),
     h('div', { class: 'tally-list' }, rows.map((row) => renderTally(row, maxVotes))),
     h('div', { class: 'actions' },
@@ -916,7 +989,7 @@ function renderResult() {
   );
 }
 
-function renderScoreboard() {
+function renderScoreboard(ballots) {
   const rows = state.players.slice().sort((left, right) => {
     const diff = sessionScore(right.name) - sessionScore(left.name);
     return diff || seatOf(left.id) - seatOf(right.id);
@@ -929,8 +1002,13 @@ function renderScoreboard() {
     ),
     rows.map((player) => {
       const gained = roundTenths(state.roundPoints[scoreKey(player.name)] || 0);
+      const seat = state.players.findIndex((item) => item.id === player.id);
+      const choice = ballots[seat];
       return h('div', { class: 'score-row' },
-        h('span', { class: 'who', translate: 'no' }, player.name),
+        h('span', { class: 'who', translate: 'no' },
+          player.name,
+          choice == null ? null : h('span', { class: 'voted' }, 'Voted ' + nameOf(choice)),
+        ),
         h('span', { class: gained > 0 ? 'num gain' : 'num zero' }, '+' + formatPoints(gained)),
         h('span', { class: 'num' }, formatPoints(sessionScore(player.name))),
       );
@@ -956,7 +1034,7 @@ function renderBoard() {
   return screen('board-screen',
     h('p', { class: 'brand' }, 'Imposter'),
     h('h1', { class: 'headline' }, 'Leaderboard'),
-    h('p', { class: 'note' }, 'Saved in imposter_scores. A catch is 1 each. An escape is half the other players.'),
+    h('p', { class: 'note' }, 'Saved in imposter_scores. A correct vote is 1 if the imposter is caught, and 0.5 if they get away. An escape is half the other players.'),
     state.boardStatus ? h('p', { class: 'status alert', role: 'status' }, state.boardStatus) : null,
     leaders.length
       ? h('div', { class: 'scoreboard' }, leaders.map((player, index) => h('div', { class: 'score-row board-row' },
