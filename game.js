@@ -5,11 +5,13 @@ const ImposterSheet = window.ImposterSheet;
 const STORAGE_KEY = 'opa-imposter-v2';
 const USED_WORDS_KEY = 'opa-imposter-used-words';
 const MAX_PLAYERS = 10;
+const ROUND_ORDER = 'random';
+const HINT_AUDIENCE = 'imposter';
 const PLAYING = new Set(['pass-card', 'tally', 'tally-tie', 'result']);
 const RULES = [
   'Add everyone in the order they are sitting.',
   'Pass the phone. Each person looks only at their own card.',
-  'One person is the imposter and does not see the word.',
+  'One person is the imposter and sees a hint instead of the word.',
   'Give one short clue each, out loud. Then vote in the same order.',
 ];
 
@@ -43,6 +45,8 @@ function blank(players = [], nextId = 1) {
     roundAwarded: false,
     roundId: null,
     wordPackId: null,
+    playedRound: false,
+    orderTouched: false,
   };
 }
 
@@ -180,7 +184,9 @@ function sameMembers(order, ids) {
 }
 
 function snapshot() {
-  const phase = ImposterLogic.publicPhase(state.phase);
+  const phase = state.phase === 'feedback'
+    ? (state.feedbackReturn === 'result' ? 'result' : 'setup')
+    : ImposterLogic.publicPhase(state.phase);
   const playing = phase !== 'setup';
   return {
     phase: phase,
@@ -201,6 +207,8 @@ function snapshot() {
     roundAwarded: playing ? state.roundAwarded : false,
     roundId: playing ? state.roundId : null,
     wordPackId: state.wordPackId || null,
+    playedRound: Boolean(state.playedRound),
+    orderTouched: Boolean(state.orderTouched),
   };
 }
 
@@ -297,6 +305,8 @@ function scoreState(data, keepRound) {
     roundAwarded: Boolean(keepRound && data && data.roundAwarded),
     roundId: keepRound && data && typeof data.roundId === 'string' ? data.roundId : null,
     wordPackId: data && typeof data.wordPackId === 'string' ? data.wordPackId : null,
+    playedRound: Boolean(data && data.playedRound),
+    orderTouched: Boolean(data && data.orderTouched),
   };
 }
 
@@ -345,12 +355,16 @@ function clearSecret() {
   const wordPackId = state.wordPackId;
   const wordPacks = state.wordPacks;
   const wordsStatus = state.wordsStatus;
+  const playedRound = state.playedRound;
+  const orderTouched = state.orderTouched;
   state = blank(players, nextId);
   state.lastKey = lastKey;
   state.sessionScores = sessionScores || {};
   state.wordPackId = wordPackId;
   state.wordPacks = wordPacks;
   state.wordsStatus = wordsStatus;
+  state.playedRound = playedRound;
+  state.orderTouched = orderTouched;
 }
 
 function setupStatus() {
@@ -359,6 +373,7 @@ function setupStatus() {
   const missing = 3 - state.players.length;
   if (missing === 1) return 'Add 1 more player.';
   if (missing > 1) return 'Add ' + missing + ' more players.';
+  if (state.playedRound && !state.orderTouched) return 'The next round starts with a different person.';
   return 'The phone will go around in this order.';
 }
 
@@ -383,6 +398,7 @@ function addPlayer(raw) {
   state.draft = '';
   state.formError = '';
   state.confirm = null;
+  state.orderTouched = true;
   save();
   render();
 }
@@ -395,6 +411,7 @@ function movePlayer(index, direction) {
   const [item] = players.splice(index, 1);
   players.splice(next, 0, item);
   state.players = players;
+  state.orderTouched = true;
   save();
   render();
 }
@@ -403,6 +420,7 @@ function removePlayer(id) {
   if (state.phase !== 'setup') return;
   state.players = state.players.filter((player) => player.id !== id);
   state.formError = '';
+  state.orderTouched = true;
   save();
   render();
 }
@@ -487,8 +505,16 @@ function refreshWords() {
     });
 }
 
+function arrangePlayers() {
+  if (state.players.length < 2 || !state.playedRound || state.orderTouched) return;
+  const ids = ImposterLogic.nextOrder(playerIds(), ROUND_ORDER, ImposterLogic.randomInt);
+  const byId = new Map(state.players.map((player) => [player.id, player]));
+  state.players = ids.map((id) => byId.get(id));
+}
+
 function startRound() {
   if (state.players.length < 3) return;
+  arrangePlayers();
   const packId = usedPackId();
   const pick = ImposterLogic.drawWord(activePack(), loadUsedWords(packId), ImposterLogic.randomInt);
   saveUsedWords(packId, pick.memory);
@@ -497,7 +523,7 @@ function startRound() {
   state.word = pick.word;
   state.hint = pick.hint;
   state.lastKey = pick.key;
-  state.speakingOrder = ImposterLogic.shuffle(ids, ImposterLogic.randomInt);
+  state.speakingOrder = ids.slice();
   state.cardIndex = 0;
   state.ballots = [];
   state.tiebreakIds = null;
@@ -506,6 +532,8 @@ function startRound() {
   state.roundPoints = {};
   state.roundAwarded = false;
   state.roundId = String(Date.now());
+  state.playedRound = true;
+  state.orderTouched = false;
   state.phase = 'pass-card';
   save();
   render();
@@ -802,15 +830,93 @@ function renderSetup() {
         disabled: state.players.length < 3,
         onClick: act(startRound),
       }, 'Deal the cards'),
-      h('button', { class: 'btn text', type: 'button', onClick: act(openBoard) }, 'Leaderboard'),
+      linkRow(),
     ),
   );
 }
 
-function ensureWords() {
-  if (!ImposterSheet.url()) return;
-  if (state.wordPacks || state.wordsStatus) return;
-  refreshWords();
+function linkRow() {
+  return h('div', { class: 'action-row' },
+    h('button', { class: 'btn text', type: 'button', onClick: act(openBoard) }, 'Leaderboard'),
+    h('button', { class: 'btn text', type: 'button', onClick: act(openFeedback) }, 'Palaute'),
+  );
+}
+
+function openFeedback() {
+  state.feedbackReturn = state.phase === 'result' ? 'result' : 'setup';
+  state.phase = 'feedback';
+  state.feedbackStatus = '';
+  state.feedbackSending = false;
+  if (typeof state.feedbackText !== 'string') state.feedbackText = '';
+  save();
+  render();
+}
+
+function closeFeedback() {
+  state.phase = state.feedbackReturn === 'result' ? 'result' : 'setup';
+  state.feedbackStatus = '';
+  state.feedbackSending = false;
+  save();
+  render();
+}
+
+function sendFeedback() {
+  const text = String(state.feedbackText || '').trim();
+  if (!text || state.feedbackSending) return;
+  state.feedbackSending = true;
+  state.feedbackStatus = 'Sending…';
+  render();
+  ImposterSheet.sendFeedback(text)
+    .then((result) => {
+      if (state.phase !== 'feedback') return;
+      state.feedbackSending = false;
+      if (result && result.ok) {
+        state.feedbackText = '';
+        state.feedbackStatus = 'Sent.';
+      } else if (result && result.error === 'feedback') {
+        state.feedbackStatus = 'The feedback tab was not found.';
+      } else {
+        state.feedbackStatus = 'Not saved. Update the script in the sheet.';
+      }
+      render();
+    })
+    .catch(() => {
+      if (state.phase !== 'feedback') return;
+      state.feedbackSending = false;
+      state.feedbackStatus = 'The sheet did not save the note.';
+      render();
+    });
+}
+
+function renderFeedback() {
+  const field = h('textarea', {
+    class: 'feedback-field',
+    maxlength: '500',
+    placeholder: 'Write a note',
+    'aria-label': 'Feedback',
+  });
+  field.value = state.feedbackText || '';
+  field.addEventListener('input', () => {
+    state.feedbackText = field.value;
+  });
+  return screen('feedback-screen',
+    h('p', { class: 'brand' }, 'Imposter'),
+    h('h1', { class: 'headline' }, 'Palaute'),
+    h('p', { class: 'note' }, 'This note is saved in the feedback tab.'),
+    field,
+    state.feedbackStatus
+      ? h('p', { class: state.feedbackStatus === 'Sent.' ? 'status' : 'status alert', role: 'status' }, state.feedbackStatus)
+      : null,
+    h('div', { class: 'actions' },
+      h('button', {
+        class: 'btn primary',
+        type: 'button',
+        disabled: state.feedbackSending,
+        onClick: act(sendFeedback),
+      }, 'Send'),
+      h('button', { class: 'btn text', type: 'button', onClick: act(closeFeedback) }, 'Back'),
+    ),
+  );
 }
 
 function renderPackPicker() {
@@ -861,9 +967,14 @@ function renderCard() {
   const player = requirePlayer();
   const isImposter = player.id === state.imposterId;
   const last = state.cardIndex >= state.players.length - 1;
+  const showHint = HINT_AUDIENCE === 'everyone' || isImposter;
   const secret = h('article', { class: isImposter ? 'secret-card is-imposter' : 'secret-card' },
     h('p', { class: 'eyebrow' }, 'Hint'),
-    h('p', { class: 'hint', translate: 'no' }, state.hint),
+    h('p', {
+      class: showHint ? 'hint' : 'hint is-masked',
+      translate: 'no',
+      'aria-label': showHint ? null : 'Hint hidden',
+    }, showHint ? state.hint : '***'),
     isImposter
       ? h('p', { class: 'stamp' }, 'Imposter')
       : h('p', { class: 'word', translate: 'no' }, state.word),
@@ -981,12 +1092,106 @@ function renderResult() {
     renderScoreboard(ballots),
     h('h2', { class: 'tally-title' }, outcome.usedTiebreak ? 'Second vote' : 'Votes'),
     h('div', { class: 'tally-list' }, rows.map((row) => renderTally(row, maxVotes))),
-    h('div', { class: 'actions' },
-      h('button', { class: 'btn primary', type: 'button', onClick: act(startRound) }, 'Next round'),
-      h('button', { class: 'btn ghost', type: 'button', onClick: act(endGame) }, 'Edit players'),
-      h('button', { class: 'btn text', type: 'button', onClick: act(openBoard) }, 'Leaderboard'),
-    ),
+    renderResultActions(),
   );
+}
+
+function renderResultActions() {
+  const more = h('div', { id: 'result-more', class: 'more-actions' },
+    h('button', { class: 'btn ghost', type: 'button', onClick: act(endGame) }, 'Edit players'),
+    linkRow(),
+  );
+  const handle = h('button', {
+    class: 'drawer-handle',
+    type: 'button',
+    'aria-expanded': 'false',
+    'aria-controls': 'result-more',
+    'aria-label': 'Show Edit players, Leaderboard, and Palaute',
+  }, h('span', { class: 'grab', 'aria-hidden': 'true' }));
+  const drawer = h('div', { class: 'actions actions-drawer' },
+    handle,
+    more,
+    h('button', { class: 'btn primary', type: 'button', onClick: act(startRound) }, 'Next round'),
+  );
+  bindResultDrawer(drawer, handle, more);
+  return drawer;
+}
+
+function bindResultDrawer(drawer, handle, more) {
+  let open = false;
+  let startY = 0;
+  let pointerId = null;
+  let dragged = false;
+  let suppressClick = false;
+  let full = 0;
+
+  function setOpen(next) {
+    open = next;
+    drawer.classList.toggle('is-open', open);
+    more.style.maxHeight = '';
+    more.style.opacity = '';
+    more.inert = !open;
+    more.setAttribute('aria-hidden', open ? 'false' : 'true');
+    handle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    handle.setAttribute('aria-label', open
+      ? 'Hide Edit players, Leaderboard, and Palaute'
+      : 'Show Edit players, Leaderboard, and Palaute');
+  }
+
+  function measure() {
+    const previous = more.style.maxHeight;
+    more.style.maxHeight = 'none';
+    const height = more.scrollHeight;
+    more.style.maxHeight = previous;
+    return height;
+  }
+
+  handle.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    pointerId = event.pointerId;
+    startY = event.clientY;
+    dragged = false;
+    full = measure();
+    drawer.classList.add('is-dragging');
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch (err) {
+      // The drag still follows the handle when capture is unavailable.
+    }
+  });
+  handle.addEventListener('pointermove', (event) => {
+    if (pointerId !== event.pointerId) return;
+    const delta = startY - event.clientY;
+    if (Math.abs(delta) > 6) dragged = true;
+    const base = open ? full : 0;
+    const next = Math.max(0, Math.min(full, base + delta));
+    more.style.maxHeight = next + 'px';
+    more.style.opacity = full ? String(next / full) : '0';
+  });
+  function endDrag(event) {
+    if (pointerId !== event.pointerId) return;
+    const delta = startY - event.clientY;
+    pointerId = null;
+    drawer.classList.remove('is-dragging');
+    if (!dragged) {
+      more.style.maxHeight = '';
+      more.style.opacity = '';
+      return;
+    }
+    suppressClick = true;
+    setOpen(open ? delta > -28 : delta > 28);
+    dragged = false;
+  }
+  handle.addEventListener('pointerup', endDrag);
+  handle.addEventListener('pointercancel', endDrag);
+  handle.addEventListener('click', () => {
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
+    setOpen(!open);
+  });
+  setOpen(false);
 }
 
 function renderScoreboard(ballots) {
@@ -1034,7 +1239,7 @@ function renderBoard() {
   return screen('board-screen',
     h('p', { class: 'brand' }, 'Imposter'),
     h('h1', { class: 'headline' }, 'Leaderboard'),
-    h('p', { class: 'note' }, 'Saved in imposter_scores. A correct vote is 1 if the imposter is caught, and 0.5 if they get away. An escape is half the other players.'),
+    h('p', { class: 'note' }, 'Saved in imposter_scores. A correct vote is 1 if the imposter is caught, and 0.5 if they get away. An escape is half the players.'),
     state.boardStatus ? h('p', { class: 'status alert', role: 'status' }, state.boardStatus) : null,
     leaders.length
       ? h('div', { class: 'scoreboard' }, leaders.map((player, index) => h('div', { class: 'score-row board-row' },
@@ -1086,6 +1291,7 @@ function view() {
       return renderCount();
     case 'result': return renderResult();
     case 'board': return renderBoard();
+    case 'feedback': return renderFeedback();
     default:
       clearSecret();
       save();

@@ -107,6 +107,10 @@
     }).then(function (response) { return response.json(); });
   }
 
+  function sendFeedback(text) {
+    return send({ feedback: true, text: text });
+  }
+
   function read() {
     var current = url();
     if (!current) return Promise.reject(new Error('no sheet'));
@@ -148,6 +152,7 @@
     clearLocal: clearLocal,
     rememberLocal: rememberLocal,
     send: send,
+    sendFeedback: sendFeedback,
     read: read,
     readWords: readWords,
   };

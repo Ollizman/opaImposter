@@ -239,6 +239,75 @@ button { cursor: pointer; }
 .actions .btn,
 .choices .btn { width: 100%; }
 
+.action-row {
+  display: flex;
+  gap: 0.55rem;
+}
+
+.action-row .btn {
+  width: auto;
+  flex: 1 1 50%;
+  min-width: 0;
+}
+
+.feedback-field {
+  width: 100%;
+  min-height: 8rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--raised);
+  color: var(--ink);
+  padding: 0.85rem 0.95rem;
+  font: inherit;
+  resize: vertical;
+}
+
+.result-screen .actions-drawer { gap: 0.35rem; }
+
+.result-screen .drawer-handle {
+  align-self: center;
+  width: 100%;
+  min-height: 1.15rem;
+  margin: 0;
+  padding: 0.35rem 0 0.15rem;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  touch-action: none;
+}
+
+.result-screen .drawer-handle .grab {
+  display: block;
+  width: 2.5rem;
+  height: 0.28rem;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.result-screen .more-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  max-height: 0;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.result-screen .actions-drawer.is-open .more-actions {
+  max-height: 12rem;
+  opacity: 1;
+}
+
+.result-screen .more-actions,
+.result-screen .actions-drawer.is-open .more-actions {
+  transition: max-height 0.2s ease, opacity 0.2s ease;
+}
+
+.result-screen .actions-drawer.is-dragging .more-actions {
+  transition: none;
+}
+
 .btn.primary { background: var(--accent); color: var(--accent-ink); }
 
 .btn.ghost { border-color: var(--line); }
@@ -337,6 +406,10 @@ button { cursor: pointer; }
   font-size: 1.7rem;
   line-height: 1.15;
   overflow-wrap: break-word;
+}
+
+.secret-card .hint.is-masked {
+  letter-spacing: 0.28em;
 }
 
 .secret-card .word {

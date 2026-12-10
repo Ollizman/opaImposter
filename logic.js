@@ -39,6 +39,16 @@
     return copy;
   }
 
+  // 'random' shuffles the list and gives the start to someone else.
+  // 'step' moves the first player to the end. A setting will choose later.
+  function nextOrder(ids, mode, nextInt) {
+    if (!Array.isArray(ids) || ids.length < 2) return Array.isArray(ids) ? ids.slice() : [];
+    if (mode === 'step') return ids.slice(1).concat(ids[0]);
+    const shuffled = shuffle(ids, nextInt);
+    if (shuffled[0] === ids[0]) return shuffled.slice(1).concat(shuffled[0]);
+    return shuffled;
+  }
+
   function pickEntry(pack, previousKey, nextInt) {
     const entries = [];
     for (const group of pack) {
@@ -195,7 +205,7 @@
 
   function escapePoints(playerCount) {
     if (!Number.isInteger(playerCount) || playerCount < 2) throw new Error('players');
-    return Math.round(((playerCount - 1) / 2) * 10) / 10;
+    return Math.round((playerCount / 2) * 10) / 10;
   }
 
   function playerRoundPoints(playerCount, isImposter, imposterWon, votedCorrectly) {
@@ -219,6 +229,7 @@
   return {
     randomInt: randomInt,
     shuffle: shuffle,
+    nextOrder: nextOrder,
     pickEntry: pickEntry,
     drawWord: drawWord,
     judgeCounts: judgeCounts,
