@@ -5,7 +5,6 @@
 
 (function (root) {
   var BOARD_KEY = 'opa-imposter-board';
-  var SHEET_URL_KEY = 'opa-imposter-sheet-url';
   var SHEET_URL = 'https://script.google.com/macros/s/AKfycbzV9LNb8e1xu_MRsmT6UptUILInpxa05NTSB83K3MQDNjFJt__yEaszFe1QGN-ULC0G/exec';
 
   function roundTenths(value) {
@@ -18,29 +17,7 @@
   }
 
   function url() {
-    try {
-      var saved = String(localStorage.getItem(SHEET_URL_KEY) || '').trim();
-      if (saved) return saved;
-    } catch (err) {
-      // Use the built-in sheet when the browser blocks storage.
-    }
     return SHEET_URL;
-  }
-
-  function checkLink(raw) {
-    var next = String(raw || '').trim();
-    if (next.indexOf('docs.google.com') !== -1) {
-      return { ok: false, url: next, message: 'That is the sheet link. Paste the web app link that ends in /exec.' };
-    }
-    if (next && next.indexOf('script.google.com/macros/s/') === -1) {
-      return { ok: false, url: next, message: 'Paste the link that ends in /exec.' };
-    }
-    return { ok: true, url: next, message: '' };
-  }
-
-  function saveUrl(next) {
-    if (next) localStorage.setItem(SHEET_URL_KEY, next);
-    else localStorage.removeItem(SHEET_URL_KEY);
   }
 
   function emptyBoard() {
@@ -167,8 +144,6 @@
 
   root.ImposterSheet = {
     url: url,
-    checkLink: checkLink,
-    saveUrl: saveUrl,
     loadLocal: loadLocal,
     clearLocal: clearLocal,
     rememberLocal: rememberLocal,

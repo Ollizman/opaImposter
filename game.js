@@ -611,31 +611,9 @@ function refreshBoard() {
     })
     .catch(() => {
       if (request !== boardRequest || state.phase !== 'board') return;
-      state.boardStatus = 'The sheet did not answer. Check the web app link.';
+      state.boardStatus = 'The sheet did not answer.';
       render();
     });
-}
-
-function connectSheet(raw) {
-  const checked = ImposterSheet.checkLink(raw);
-  state.sheetDraft = checked.url;
-  if (!checked.ok) {
-    state.boardStatus = checked.message;
-    render();
-    return;
-  }
-  try {
-    ImposterSheet.saveUrl(checked.url);
-  } catch (err) {
-    state.boardStatus = 'This browser blocked saving the link.';
-    render();
-    return;
-  }
-  state.remoteBoard = null;
-  state.confirm = null;
-  render();
-  refreshBoard();
-  refreshWords();
 }
 
 function clearBoard() {
@@ -774,7 +752,7 @@ function ensureWords() {
 function renderPackPicker() {
   const packs = state.wordPacks || [];
   if (!ImposterSheet.url()) {
-    return h('p', { class: 'note' }, 'Using the built-in word list until the sheet link is saved.');
+    return h('p', { class: 'note' }, 'Using the built-in word list.');
   }
   const selected = packs.some((pack) => pack.id === state.wordPackId)
     ? state.wordPackId
@@ -963,48 +941,24 @@ function renderScoreboard() {
 function openBoard() {
   state.confirm = null;
   state.phase = 'board';
-  state.sheetDraft = ImposterSheet.url();
   state.remoteBoard = null;
-  state.boardStatus = ImposterSheet.url() ? 'Reading the sheet…' : '';
+  state.boardStatus = 'Reading the sheet…';
   save();
   render();
   refreshBoard();
 }
 
 function renderBoard() {
-  const connected = Boolean(ImposterSheet.url());
-  const board = connected && state.remoteBoard ? state.remoteBoard : ImposterSheet.loadLocal();
+  const board = state.remoteBoard || { players: {}, history: [] };
   const leaders = Object.keys(board.players)
     .map((key) => board.players[key])
     .sort((left, right) => right.points - left.points || left.name.localeCompare(right.name));
-  const showLocal = !connected;
-  const urlInput = h('input', {
-    type: 'url',
-    placeholder: 'https://script.google.com/macros/s/…/exec',
-    value: state.sheetDraft || '',
-    'aria-label': 'Google sheet web app link',
-    spellcheck: 'false',
-  });
-  urlInput.addEventListener('input', () => {
-    state.sheetDraft = urlInput.value;
-  });
-  const linkForm = h('form', { class: 'add-row' },
-    urlInput,
-    h('button', { class: 'btn primary add', type: 'submit' }, 'Save'),
-  );
-  linkForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    act(() => connectSheet(urlInput.value))();
-  });
   return screen('board-screen',
     h('p', { class: 'brand' }, 'Imposter'),
     h('h1', { class: 'headline' }, 'Leaderboard'),
-    h('p', { class: 'note' }, connected
-      ? 'Saved in imposter_scores. A catch is 1 each. An escape is half the other players.'
-      : 'Paste the web app link for the imposter_scores sheet. Until then, scores stay on this phone.'),
-    linkForm,
+    h('p', { class: 'note' }, 'Saved in imposter_scores. A catch is 1 each. An escape is half the other players.'),
     state.boardStatus ? h('p', { class: 'status alert', role: 'status' }, state.boardStatus) : null,
-    leaders.length && (showLocal || state.remoteBoard)
+    leaders.length
       ? h('div', { class: 'scoreboard' }, leaders.map((player, index) => h('div', { class: 'score-row board-row' },
         h('span', { class: 'who', translate: 'no' }, (index + 1) + '. ' + player.name),
         h('span', { class: 'num' }, formatPoints(player.points)),
@@ -1013,13 +967,13 @@ function renderBoard() {
     !leaders.length && !state.boardStatus
       ? h('p', { class: 'note' }, 'No finished rounds yet.')
       : null,
-    board.history.length && (showLocal || state.remoteBoard)
+    board.history.length
       ? h('h2', { class: 'tally-title' }, 'Recent rounds')
       : null,
-    h('div', { class: 'history' }, (showLocal || state.remoteBoard) ? board.history.map((item) => h('div', { class: 'history-item' },
+    h('div', { class: 'history' }, board.history.map((item) => h('div', { class: 'history-item' },
       h('p', { class: 'history-title' }, item.imposterWon ? 'Imposter got away' : 'Imposter caught'),
       h('p', { class: 'note' }, (item.scores || []).map((score) => score.name + ' +' + formatPoints(score.points)).join(' · ')),
-    )) : []),
+    ))),
     h('div', { class: 'actions' },
       h('button', { class: 'btn primary', type: 'button', onClick: act(endGame) }, 'Back to players'),
       leaders.length
@@ -1081,10 +1035,7 @@ function boot() {
   }
   const saved = loadRaw();
   if (saved) state = applySaved(saved);
-  if (state.phase === 'board') {
-    state.sheetDraft = ImposterSheet.url();
-    if (ImposterSheet.url()) state.boardStatus = 'Reading the sheet…';
-  }
+  if (state.phase === 'board') state.boardStatus = 'Reading the sheet…';
   render();
   if (state.phase === 'board') refreshBoard();
   if (ImposterSheet.url()) refreshWords();
