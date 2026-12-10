@@ -6,6 +6,7 @@
 (function (root) {
   var BOARD_KEY = 'opa-imposter-board';
   var SHEET_URL_KEY = 'opa-imposter-sheet-url';
+  var SHEET_URL = 'https://script.google.com/macros/s/AKfycbzV9LNb8e1xu_MRsmT6UptUILInpxa05NTSB83K3MQDNjFJt__yEaszFe1QGN-ULC0G/exec';
 
   function roundTenths(value) {
     var n = Math.round(Number(value) * 10) / 10;
@@ -18,10 +19,12 @@
 
   function url() {
     try {
-      return String(localStorage.getItem(SHEET_URL_KEY) || '').trim();
+      var saved = String(localStorage.getItem(SHEET_URL_KEY) || '').trim();
+      if (saved) return saved;
     } catch (err) {
-      return '';
+      // Use the built-in sheet when the browser blocks storage.
     }
+    return SHEET_URL;
   }
 
   function checkLink(raw) {
