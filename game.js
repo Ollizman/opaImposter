@@ -82,10 +82,6 @@ function mount(node) {
   if (phaseChanged) node.classList.add('is-entering');
   document.getElementById('app').replaceChildren(node);
   if (phaseChanged) window.scrollTo(0, 0);
-  const input = node.querySelector('input.name-field');
-  if (!input) return;
-  input.focus();
-  if (state.formError) input.select();
 }
 
 function act(fn) {
