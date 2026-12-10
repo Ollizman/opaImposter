@@ -135,6 +135,33 @@
     }).then(normalize);
   }
 
+  function cleanPacks(data) {
+    var packs = [];
+    var list = data && data.packs;
+    if (!Array.isArray(list)) return packs;
+    list.forEach(function (item) {
+      if (!item || typeof item.id !== 'string' || typeof item.label !== 'string') return;
+      if (!Array.isArray(item.categories)) return;
+      var categories = [];
+      item.categories.forEach(function (group) {
+        if (!group || typeof group.hint !== 'string' || !Array.isArray(group.words)) return;
+        var words = group.words.map(function (word) { return String(word).trim(); }).filter(Boolean);
+        if (words.length) categories.push({ hint: String(group.hint).trim(), words: words });
+      });
+      if (categories.length) packs.push({ id: item.id, label: item.label, categories: categories });
+    });
+    return packs;
+  }
+
+  function readWords() {
+    var current = url();
+    if (!current) return Promise.reject(new Error('no sheet'));
+    var joiner = current.indexOf('?') === -1 ? '?' : '&';
+    return fetch(current + joiner + 'what=words').then(function (response) {
+      return response.json();
+    }).then(cleanPacks);
+  }
+
   root.ImposterSheet = {
     url: url,
     checkLink: checkLink,
@@ -144,5 +171,6 @@
     rememberLocal: rememberLocal,
     send: send,
     read: read,
+    readWords: readWords,
   };
 })(window);

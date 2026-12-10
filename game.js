@@ -16,6 +16,7 @@ let state = blank();
 let acting = false;
 let paintedPhase = null;
 let boardRequest = 0;
+let wordsRequest = 0;
 
 function blank(players = [], nextId = 1) {
   return {
@@ -38,6 +39,7 @@ function blank(players = [], nextId = 1) {
     roundPoints: {},
     roundAwarded: false,
     roundId: null,
+    wordPackId: null,
   };
 }
 
@@ -181,6 +183,7 @@ function snapshot() {
     roundPoints: playing ? state.roundPoints : {},
     roundAwarded: playing ? state.roundAwarded : false,
     roundId: playing ? state.roundId : null,
+    wordPackId: state.wordPackId || null,
   };
 }
 
@@ -269,6 +272,7 @@ function scoreState(data, keepRound) {
     roundPoints: keepRound ? cleanScoreMap(data && data.roundPoints) : {},
     roundAwarded: Boolean(keepRound && data && data.roundAwarded),
     roundId: keepRound && data && typeof data.roundId === 'string' ? data.roundId : null,
+    wordPackId: data && typeof data.wordPackId === 'string' ? data.wordPackId : null,
   };
 }
 
@@ -313,9 +317,15 @@ function clearSecret() {
   const nextId = state.nextId;
   const lastKey = state.lastKey;
   const sessionScores = state.sessionScores;
+  const wordPackId = state.wordPackId;
+  const wordPacks = state.wordPacks;
+  const wordsStatus = state.wordsStatus;
   state = blank(players, nextId);
   state.lastKey = lastKey;
   state.sessionScores = sessionScores || {};
+  state.wordPackId = wordPackId;
+  state.wordPacks = wordPacks;
+  state.wordsStatus = wordsStatus;
 }
 
 function setupStatus() {
@@ -372,9 +382,59 @@ function removePlayer(id) {
   render();
 }
 
+function activePack() {
+  const packs = state.wordPacks || [];
+  const chosen = packs.find((pack) => pack.id === state.wordPackId);
+  if (chosen && chosen.categories.length) return chosen.categories;
+  return window.WORD_PACK;
+}
+
+function choosePack(id) {
+  state.wordPackId = id;
+  save();
+  render();
+}
+
+function ensureWords() {
+  if (!ImposterSheet.url()) return;
+  if (state.wordPacks || state.wordsStatus || state.wordsPending) return;
+  state.wordsPending = true;
+  setTimeout(refreshWords, 0);
+}
+
+function refreshWords() {
+  if (!ImposterSheet.url()) {
+    state.wordsPending = false;
+    return;
+  }
+  const request = ++wordsRequest;
+  state.wordsPending = false;
+  state.wordsStatus = 'Reading word lists…';
+  if (state.phase === 'setup') render();
+  ImposterSheet.readWords()
+    .then((packs) => {
+      if (request !== wordsRequest) return;
+      state.wordPacks = packs;
+      if (!packs.some((pack) => pack.id === state.wordPackId)) {
+        state.wordPackId = packs.length ? packs[0].id : null;
+      }
+      state.wordsStatus = packs.length ? '' : 'No words_ tabs were found in the sheet.';
+      if (state.phase === 'setup') {
+        save();
+        render();
+      }
+    })
+    .catch(() => {
+      if (request !== wordsRequest) return;
+      state.wordPacks = [];
+      state.wordsStatus = 'The sheet did not return word lists. Deploy the updated script.';
+      if (state.phase === 'setup') render();
+    });
+}
+
 function startRound() {
   if (state.players.length < 3) return;
-  const pick = ImposterLogic.pickEntry(window.WORD_PACK, state.lastKey, ImposterLogic.randomInt);
+  const pick = ImposterLogic.pickEntry(activePack(), state.lastKey, ImposterLogic.randomInt);
   const ids = state.players.map((player) => player.id);
   state.imposterId = ids[ImposterLogic.randomInt(ids.length)];
   state.word = pick.word;
@@ -575,6 +635,7 @@ function connectSheet(raw) {
   state.confirm = null;
   render();
   refreshBoard();
+  refreshWords();
 }
 
 function clearBoard() {
@@ -614,6 +675,7 @@ function resultDetail(outcome) {
 }
 
 function renderSetup() {
+  ensureWords();
   const input = h('input', {
     type: 'text',
     maxlength: '20',
@@ -681,6 +743,7 @@ function renderSetup() {
       h('span', { class: 'n', 'aria-hidden': 'true' }, String(index + 1)),
       h('span', null, rule),
     ))),
+    renderPackPicker(),
     state.players.length
       ? h('div', { class: 'roster', role: 'list', 'aria-label': 'Players' }, roster)
       : null,
@@ -699,6 +762,34 @@ function renderSetup() {
       }, 'Deal the cards'),
       h('button', { class: 'btn text', type: 'button', onClick: act(openBoard) }, 'Leaderboard'),
     ),
+  );
+}
+
+function ensureWords() {
+  if (!ImposterSheet.url()) return;
+  if (state.wordPacks || state.wordsStatus) return;
+  refreshWords();
+}
+
+function renderPackPicker() {
+  const packs = state.wordPacks || [];
+  if (!ImposterSheet.url()) {
+    return h('p', { class: 'note' }, 'Using the built-in word list until the sheet link is saved.');
+  }
+  const selected = packs.some((pack) => pack.id === state.wordPackId)
+    ? state.wordPackId
+    : (packs[0] && packs[0].id);
+  return h('div', { class: 'packs' },
+    h('p', { class: 'eyebrow' }, 'Words'),
+    state.wordsStatus ? h('p', { class: 'note' }, state.wordsStatus) : null,
+    packs.length
+      ? h('div', { class: 'pack-list' }, packs.map((pack) => h('button', {
+        type: 'button',
+        class: pack.id === selected ? 'btn choice selected' : 'btn choice',
+        'aria-pressed': pack.id === selected ? 'true' : 'false',
+        onClick: act(() => choosePack(pack.id)),
+      }, pack.label)))
+      : null,
   );
 }
 
@@ -996,6 +1087,7 @@ function boot() {
   }
   render();
   if (state.phase === 'board') refreshBoard();
+  if (ImposterSheet.url()) refreshWords();
 }
 
 boot();

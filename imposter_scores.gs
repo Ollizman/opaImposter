@@ -3,6 +3,8 @@
 // Execute as: Me
 // Who has access: Anyone
 // Copy the URL that ends in /exec into the game's Leaderboard screen.
+// Word lists are tabs named words_yleinen, words_geometria, and so on.
+// Column A is the hint. The words for that hint are in B, C, D, and any further columns on the same row.
 
 var SHEET_NAME = 'Scores';
 
@@ -18,8 +20,42 @@ function sheet_() {
   return sheet;
 }
 
-function doGet() {
+function doGet(e) {
+  var what = e && e.parameter && e.parameter.what;
+  if (what === 'words') return json_(readWords_());
   return json_(readBoard_());
+}
+
+// Tabs named words_yleinen, words_geometria, and so on.
+// Column A is the hint. Columns B, C, D, and any further columns on that row are the words.
+function readWords_() {
+  var sheets = SpreadsheetApp.getActive().getSheets();
+  var packs = [];
+  for (var s = 0; s < sheets.length; s++) {
+    var name = String(sheets[s].getName() || '');
+    if (name.indexOf('words_') !== 0) continue;
+    var label = name.substring('words_'.length).replace(/_/g, ' ').trim();
+    if (!label) label = name;
+    var values = sheets[s].getDataRange().getValues();
+    var categories = [];
+    var start = 0;
+    if (values.length) {
+      var head = String(values[0][0] || '').trim().toLowerCase();
+      if (head === 'hint' || head === 'vihje') start = 1;
+    }
+    for (var r = start; r < values.length; r++) {
+      var hint = String(values[r][0] || '').trim();
+      if (!hint) continue;
+      var words = [];
+      for (var c = 1; c < values[r].length; c++) {
+        var word = String(values[r][c] || '').trim();
+        if (word) words.push(word);
+      }
+      if (words.length) categories.push({ hint: hint, words: words });
+    }
+    if (categories.length) packs.push({ id: name, label: label, categories: categories });
+  }
+  return { packs: packs };
 }
 
 function doPost(e) {

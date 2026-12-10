@@ -526,6 +526,28 @@ button { cursor: pointer; }
   text-transform: uppercase;
 }
 
+.pack-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.pack-list .btn {
+  width: auto;
+  min-height: 2.8rem;
+}
+
+.btn.choice {
+  border-color: var(--line);
+  background: var(--raised);
+}
+
+.btn.choice.selected {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 .noscript {
   width: min(100%, 32rem);
   margin: 2rem auto;
