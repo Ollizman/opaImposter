@@ -61,7 +61,7 @@ function readWords_() {
 
 function doPost(e) {
   var body = JSON.parse(e.postData.contents);
-  if (body.feedback) return json_(writeFeedback_(body.text));
+  if (body.feedback) return json_(writeFeedback_(body));
   if (body.clear) {
     var clearing = sheet_();
     if (clearing.getLastRow() > 1) {
@@ -84,20 +84,37 @@ function doPost(e) {
   return json_({ ok: true });
 }
 
-function palauteSheet_() {
-  var sheet = SpreadsheetApp.getActive().getSheetByName('feedback');
+function namedSheet_(name, headers) {
+  var sheet = SpreadsheetApp.getActive().getSheetByName(name);
   if (!sheet) return null;
-  if (sheet.getLastRow() === 0) sheet.appendRow(['at', 'text']);
+  if (sheet.getLastRow() === 0) sheet.appendRow(headers);
   return sheet;
 }
 
-function writeFeedback_(text) {
-  var message = String(text || '').trim();
-  if (!message) return { ok: false };
+function clipFeedback_(value) {
+  var message = String(value || '').trim();
   if (message.length > 500) message = message.slice(0, 500);
-  var sheet = palauteSheet_();
-  if (!sheet) return { ok: false, error: 'feedback' };
-  sheet.appendRow([new Date().toISOString(), message]);
+  return message;
+}
+
+function writeFeedback_(body) {
+  var kind = body && body.kind === 'idea' ? 'idea' : 'note';
+  var message = clipFeedback_(body && body.text);
+  var part = clipFeedback_(body && body.part);
+  var current = clipFeedback_(body && body.current);
+  var wanted = clipFeedback_(body && body.wanted);
+  var at = new Date().toISOString();
+  if (kind === 'idea') {
+    if (!part || !current || !wanted) return { ok: false };
+    var ideas = namedSheet_('improvement', ['at', 'part', 'current', 'wanted']);
+    if (!ideas) return { ok: false, error: 'improvement' };
+    ideas.appendRow([at, part, current, wanted]);
+    return { ok: true };
+  }
+  if (!message) return { ok: false };
+  var notes = namedSheet_('feedback', ['at', 'message']);
+  if (!notes) return { ok: false, error: 'feedback' };
+  notes.appendRow([at, message]);
   return { ok: true };
 }
 

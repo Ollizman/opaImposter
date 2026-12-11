@@ -262,6 +262,20 @@ button { cursor: pointer; }
   resize: vertical;
 }
 
+.feedback-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.feedback-block .feedback-field { min-height: 5.5rem; }
+
+.feedback-screen .fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
 .result-screen .actions-drawer { gap: 0.35rem; }
 
 .result-screen .drawer-handle {

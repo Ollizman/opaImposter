@@ -107,8 +107,15 @@
     }).then(function (response) { return response.json(); });
   }
 
-  function sendFeedback(text) {
-    return send({ feedback: true, text: text });
+  function sendFeedback(note) {
+    return send({
+      feedback: true,
+      kind: note && note.kind,
+      text: note && note.text,
+      part: note && note.part,
+      current: note && note.current,
+      wanted: note && note.wanted,
+    });
   }
 
   function read() {

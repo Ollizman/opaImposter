@@ -7,13 +7,19 @@ const USED_WORDS_KEY = 'opa-imposter-used-words';
 const MAX_PLAYERS = 10;
 const ROUND_ORDER = 'random';
 const HINT_AUDIENCE = 'imposter';
+const LANGUAGE = 'fi';
 const PLAYING = new Set(['pass-card', 'tally', 'tally-tie', 'result']);
-const RULES = [
-  'Add everyone in the order they are sitting.',
-  'Pass the phone. Each person looks only at their own card.',
-  'One person is the imposter and sees a hint instead of the word.',
-  'Give one short clue each, out loud. Then vote in the same order.',
-];
+const RULES = ['rule1', 'rule2', 'rule3', 'rule4'];
+
+function t(key, values) {
+  const pack = STRINGS[LANGUAGE] || STRINGS.fi;
+  let text = pack[key];
+  if (typeof text !== 'string') text = (STRINGS.en && STRINGS.en[key]) || key;
+  if (!values) return text;
+  return Object.keys(values).reduce(function (line, name) {
+    return line.split('{' + name + '}').join(String(values[name]));
+  }, text);
+}
 
 let state = blank();
 let acting = false;
@@ -98,7 +104,7 @@ function act(fn) {
 
 function nameOf(id) {
   const player = state.players.find((item) => item.id === id);
-  return player ? player.name : 'Player';
+  return player ? player.name : t('player');
 }
 
 function seatOf(id) {
@@ -150,7 +156,7 @@ function sessionScore(name) {
 }
 
 function pointsLabel(name) {
-  return h('span', { class: 'pts', title: 'Session total' }, formatPoints(sessionScore(name)));
+  return h('span', { class: 'pts', title: t('sessionTotal') }, formatPoints(sessionScore(name)));
 }
 
 function countsFromIds(candidateIds, ballots) {
@@ -364,27 +370,27 @@ function clearSecret() {
 }
 
 function setupStatus() {
-  if (state.formError) return state.formError;
-  if (state.players.length >= MAX_PLAYERS) return '10 players is the full table.';
+  if (state.formError) return t(state.formError);
+  if (state.players.length >= MAX_PLAYERS) return t('fullTable');
   const missing = 3 - state.players.length;
-  if (missing === 1) return 'Add 1 more player.';
-  if (missing > 1) return 'Add ' + missing + ' more players.';
-  if (state.playedRound && !state.orderTouched) return 'The next round starts with a different person.';
-  return 'The phone will go around in this order.';
+  if (missing === 1) return t('needOne');
+  if (missing > 1) return t('needMore', { n: missing });
+  if (state.playedRound && !state.orderTouched) return t('nextOrder');
+  return t('thisOrder');
 }
 
 function addPlayer(raw) {
   const name = String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 20);
   if (!name) return;
   if (state.players.length >= MAX_PLAYERS) {
-    state.formError = '10 players is the full table.';
+    state.formError = 'fullTable';
     state.draft = name;
     render();
     return;
   }
   const exists = state.players.some((player) => player.name.toLocaleLowerCase() === name.toLocaleLowerCase());
   if (exists) {
-    state.formError = 'That name is already in.';
+    state.formError = 'nameTaken';
     state.draft = name;
     render();
     return;
@@ -478,7 +484,7 @@ function refreshWords() {
   }
   const request = ++wordsRequest;
   state.wordsPending = false;
-  state.wordsStatus = 'Reading word lists…';
+  state.wordsStatus = 'wordsReading';
   if (state.phase === 'setup') render();
   ImposterSheet.readWords()
     .then((packs) => {
@@ -487,7 +493,7 @@ function refreshWords() {
       if (!packs.some((pack) => pack.id === state.wordPackId)) {
         state.wordPackId = packs.length ? packs[0].id : null;
       }
-      state.wordsStatus = packs.length ? '' : 'No words_ tabs were found in the sheet.';
+      state.wordsStatus = packs.length ? '' : 'wordsNone';
       if (state.phase === 'setup') {
         save();
         render();
@@ -496,7 +502,7 @@ function refreshWords() {
     .catch(() => {
       if (request !== wordsRequest) return;
       state.wordPacks = [];
-      state.wordsStatus = 'The sheet did not return word lists. Deploy the updated script.';
+      state.wordsStatus = 'wordsFailed';
       if (state.phase === 'setup') render();
     });
 }
@@ -689,7 +695,7 @@ function refreshBoard() {
     state.boardStatus = '';
     return;
   }
-  state.boardStatus = 'Reading the sheet…';
+  state.boardStatus = 'readingSheet';
   ImposterSheet.read()
     .then((board) => {
       if (request !== boardRequest || state.phase !== 'board') return;
@@ -699,7 +705,7 @@ function refreshBoard() {
     })
     .catch(() => {
       if (request !== boardRequest || state.phase !== 'board') return;
-      state.boardStatus = 'The sheet did not answer.';
+      state.boardStatus = 'sheetNoAnswer';
       render();
     });
 }
@@ -717,27 +723,27 @@ function clearBoard() {
     render();
     return;
   }
-  state.boardStatus = 'Clearing the sheet…';
+  state.boardStatus = 'clearing';
   render();
   ImposterSheet.send({ clear: true })
     .then(() => refreshBoard())
     .catch(() => {
-      state.boardStatus = 'The sheet did not clear.';
+      state.boardStatus = 'notCleared';
       render();
     });
 }
 
 function progressLabel() {
-  return 'Card ' + (state.cardIndex + 1) + ' of ' + state.players.length;
+  return t('cardProgress', { n: state.cardIndex + 1, total: state.players.length });
 }
 
 function resultDetail(outcome) {
-  if (outcome.reason === 'tie') return 'The second vote was tied, so the imposter gets away.';
-  if (outcome.reason === 'miss') return 'The top votes were tied, and none of them was the imposter.';
-  if (outcome.usedTiebreak && outcome.imposterWon) return 'The second vote landed on someone else.';
-  if (outcome.usedTiebreak) return 'The second vote landed on the imposter.';
-  if (outcome.imposterWon) return 'The vote landed on someone else.';
-  return 'The vote landed on the imposter.';
+  if (outcome.reason === 'tie') return t('tieResult');
+  if (outcome.reason === 'miss') return t('missResult');
+  if (outcome.usedTiebreak && outcome.imposterWon) return t('tieOther');
+  if (outcome.usedTiebreak) return t('tieCaught');
+  if (outcome.imposterWon) return t('voteOther');
+  return t('voteCaught');
 }
 
 function renderSetup() {
@@ -745,13 +751,13 @@ function renderSetup() {
   const input = h('input', {
     type: 'text',
     maxlength: '20',
-    placeholder: 'Name',
+    placeholder: t('namePlaceholder'),
     value: state.draft,
     autocomplete: 'off',
     autocapitalize: 'words',
     spellcheck: 'false',
     class: 'name-field',
-    'aria-label': 'Player name',
+    'aria-label': t('nameLabel'),
     'aria-describedby': 'setup-status',
     enterkeyhint: 'done',
   });
@@ -771,7 +777,7 @@ function renderSetup() {
       class: 'btn primary add',
       type: 'submit',
       disabled: state.players.length >= MAX_PLAYERS,
-    }, 'Add'),
+    }, t('add')),
   );
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -785,33 +791,33 @@ function renderSetup() {
       class: 'btn tiny',
       type: 'button',
       disabled: index === 0,
-      'aria-label': 'Move ' + player.name + ' earlier',
+      'aria-label': t('moveEarlier', { name: player.name }),
       onClick: act(() => movePlayer(index, -1)),
     }, '↑'),
     h('button', {
       class: 'btn tiny',
       type: 'button',
       disabled: index === state.players.length - 1,
-      'aria-label': 'Move ' + player.name + ' later',
+      'aria-label': t('moveLater', { name: player.name }),
       onClick: act(() => movePlayer(index, 1)),
     }, '↓'),
     h('button', {
       class: 'btn tiny',
       type: 'button',
-      'aria-label': 'Remove ' + player.name,
+      'aria-label': t('removePlayer', { name: player.name }),
       onClick: act(() => removePlayer(player.id)),
     }, '×'),
   ));
   return screen('setup-screen',
-    h('h1', { class: 'title' }, 'Imposter'),
-    h('p', { class: 'lede' }, 'One word. One person out of the loop.'),
+    h('h1', { class: 'title' }, t('brand')),
+    h('p', { class: 'lede' }, t('lede')),
     h('div', { class: 'rules' }, RULES.map((rule, index) => h('p', { class: 'rule' },
       h('span', { class: 'n', 'aria-hidden': 'true' }, String(index + 1)),
-      h('span', null, rule),
+      h('span', null, t(rule)),
     ))),
     renderPackPicker(),
     state.players.length
-      ? h('div', { class: 'roster', role: 'list', 'aria-label': 'Players' }, roster)
+      ? h('div', { class: 'roster', role: 'list', 'aria-label': t('playersLabel') }, roster)
       : null,
     form,
     h('p', {
@@ -825,7 +831,7 @@ function renderSetup() {
         type: 'button',
         disabled: state.players.length < 3,
         onClick: act(startRound),
-      }, 'Deal the cards'),
+      }, t('deal')),
       linkRow(),
     ),
   );
@@ -833,8 +839,8 @@ function renderSetup() {
 
 function linkRow() {
   return h('div', { class: 'action-row' },
-    h('button', { class: 'btn text', type: 'button', onClick: act(openBoard) }, 'Leaderboard'),
-    h('button', { class: 'btn text', type: 'button', onClick: act(openFeedback) }, 'Palaute'),
+    h('button', { class: 'btn text', type: 'button', onClick: act(openBoard) }, t('leaderboard')),
+    h('button', { class: 'btn text', type: 'button', onClick: act(openFeedback) }, t('feedback')),
   );
 }
 
@@ -843,7 +849,11 @@ function openFeedback() {
   state.phase = 'feedback';
   state.feedbackStatus = '';
   state.feedbackSending = false;
+  if (state.feedbackKind !== 'idea') state.feedbackKind = 'note';
   if (typeof state.feedbackText !== 'string') state.feedbackText = '';
+  if (typeof state.feedbackPart !== 'string') state.feedbackPart = '';
+  if (typeof state.feedbackCurrent !== 'string') state.feedbackCurrent = '';
+  if (typeof state.feedbackWanted !== 'string') state.feedbackWanted = '';
   save();
   render();
 }
@@ -857,51 +867,115 @@ function closeFeedback() {
 }
 
 function sendFeedback() {
+  const kind = state.feedbackKind === 'idea' ? 'idea' : 'note';
   const text = String(state.feedbackText || '').trim();
-  if (!text || state.feedbackSending) return;
+  const part = String(state.feedbackPart || '').trim();
+  const current = String(state.feedbackCurrent || '').trim();
+  const wanted = String(state.feedbackWanted || '').trim();
+  if (state.feedbackSending) return;
+  if (kind === 'idea' ? (!part || !current || !wanted) : !text) {
+    state.feedbackStatus = kind === 'idea' ? 'feedbackNeed' : '';
+    if (kind === 'note') return;
+    render();
+    return;
+  }
   state.feedbackSending = true;
-  state.feedbackStatus = 'Sending…';
+  state.feedbackStatus = 'sending';
   render();
-  ImposterSheet.sendFeedback(text)
+  ImposterSheet.sendFeedback({
+    kind: kind,
+    text: text,
+    part: part,
+    current: current,
+    wanted: wanted,
+  })
     .then((result) => {
       if (state.phase !== 'feedback') return;
       state.feedbackSending = false;
       if (result && result.ok) {
         state.feedbackText = '';
-        state.feedbackStatus = 'Sent.';
+        state.feedbackPart = '';
+        state.feedbackCurrent = '';
+        state.feedbackWanted = '';
+        state.feedbackStatus = 'sent';
       } else if (result && result.error === 'feedback') {
-        state.feedbackStatus = 'The feedback tab was not found.';
+        state.feedbackStatus = 'feedbackMissing';
+      } else if (result && result.error === 'improvement') {
+        state.feedbackStatus = 'improvementMissing';
       } else {
-        state.feedbackStatus = 'Not saved. Update the script in the sheet.';
+        state.feedbackStatus = 'feedbackScript';
       }
       render();
     })
     .catch(() => {
       if (state.phase !== 'feedback') return;
       state.feedbackSending = false;
-      state.feedbackStatus = 'The sheet did not save the note.';
+      state.feedbackStatus = 'feedbackFailed';
       render();
     });
 }
 
-function renderFeedback() {
+function feedbackField(stateKey, labelKey, placeholderKey) {
   const field = h('textarea', {
     class: 'feedback-field',
     maxlength: '500',
-    placeholder: 'Write a note',
-    'aria-label': 'Feedback',
+    placeholder: t(placeholderKey),
+    'aria-label': t(labelKey),
   });
-  field.value = state.feedbackText || '';
+  field.value = state[stateKey] || '';
   field.addEventListener('input', () => {
-    state.feedbackText = field.value;
+    state[stateKey] = field.value;
+  });
+  return h('label', { class: 'feedback-block' },
+    h('span', { class: 'eyebrow' }, t(labelKey)),
+    field,
+  );
+}
+
+function feedbackKindButton(kind, labelKey) {
+  const selected = state.feedbackKind === kind;
+  return h('button', {
+    type: 'button',
+    class: selected ? 'btn choice selected' : 'btn choice',
+    'aria-pressed': selected ? 'true' : 'false',
+    onClick: act(() => {
+      if (state.feedbackKind === kind) return;
+      state.feedbackKind = kind;
+      state.feedbackStatus = '';
+      render();
+    }),
+  }, t(labelKey));
+}
+
+function renderFeedback() {
+  const idea = state.feedbackKind === 'idea';
+  const noteField = h('textarea', {
+    class: 'feedback-field',
+    maxlength: '500',
+    placeholder: t('writeNote'),
+    'aria-label': t('feedbackLabel'),
+  });
+  noteField.value = state.feedbackText || '';
+  noteField.addEventListener('input', () => {
+    state.feedbackText = noteField.value;
   });
   return screen('feedback-screen',
-    h('p', { class: 'brand' }, 'Imposter'),
-    h('h1', { class: 'headline' }, 'Palaute'),
-    h('p', { class: 'note' }, 'This note is saved in the feedback tab.'),
-    field,
+    h('p', { class: 'brand' }, t('brand')),
+    h('h1', { class: 'headline' }, t('feedbackTitle')),
+    h('div', { class: 'pack-list' },
+      feedbackKindButton('note', 'kindNote'),
+      feedbackKindButton('idea', 'kindIdea'),
+    ),
+    h('p', { class: 'note' }, idea ? t('ideaNote') : t('feedbackNote')),
+    idea
+      ? h('div', { class: 'fields' },
+        feedbackField('feedbackPart', 'partLabel', 'partPlaceholder'),
+        feedbackField('feedbackCurrent', 'currentLabel', 'currentPlaceholder'),
+        feedbackField('feedbackWanted', 'wantedLabel', 'wantedPlaceholder'),
+      )
+      : noteField,
     state.feedbackStatus
-      ? h('p', { class: state.feedbackStatus === 'Sent.' ? 'status' : 'status alert', role: 'status' }, state.feedbackStatus)
+      ? h('p', { class: state.feedbackStatus === 'sent' ? 'status' : 'status alert', role: 'status' }, t(state.feedbackStatus))
       : null,
     h('div', { class: 'actions' },
       h('button', {
@@ -909,8 +983,8 @@ function renderFeedback() {
         type: 'button',
         disabled: state.feedbackSending,
         onClick: act(sendFeedback),
-      }, 'Send'),
-      h('button', { class: 'btn text', type: 'button', onClick: act(closeFeedback) }, 'Back'),
+      }, t('send')),
+      h('button', { class: 'btn text', type: 'button', onClick: act(closeFeedback) }, t('back')),
     ),
   );
 }
@@ -918,14 +992,14 @@ function renderFeedback() {
 function renderPackPicker() {
   const packs = state.wordPacks || [];
   if (!ImposterSheet.url()) {
-    return h('p', { class: 'note' }, 'Using the built-in word list.');
+    return h('p', { class: 'note' }, t('builtinWords'));
   }
   const selected = packs.some((pack) => pack.id === state.wordPackId)
     ? state.wordPackId
     : (packs[0] && packs[0].id);
   return h('div', { class: 'packs' },
-    h('p', { class: 'eyebrow' }, 'Words'),
-    state.wordsStatus ? h('p', { class: 'note' }, state.wordsStatus) : null,
+    h('p', { class: 'eyebrow' }, t('words')),
+    state.wordsStatus ? h('p', { class: 'note' }, t(state.wordsStatus)) : null,
     packs.length
       ? h('div', { class: 'pack-list' }, packs.map((pack) => h('button', {
         type: 'button',
@@ -940,18 +1014,18 @@ function renderPackPicker() {
 function renderPass() {
   const player = requirePlayer();
   return screen('pass-screen',
-    h('p', { class: 'brand' }, 'Imposter'),
-    h('p', { class: 'eyebrow' }, 'Pass the phone'),
+    h('p', { class: 'brand' }, t('brand')),
+    h('p', { class: 'eyebrow' }, t('passPhone')),
     h('h1', { class: 'pass-name', translate: 'no' }, player.name),
     h('p', { class: 'progress' }, progressLabel()),
-    h('p', { class: 'note' }, 'Look only when it is your turn.'),
+    h('p', { class: 'note' }, t('lookOnly')),
     h('div', { class: 'actions' },
-      h('button', { class: 'btn primary', type: 'button', onClick: act(openCard) }, "I'm " + player.name),
+      h('button', { class: 'btn primary', type: 'button', onClick: act(openCard) }, t('imName', { name: player.name })),
       h('button', {
         class: 'btn text',
         type: 'button',
         onClick: act(() => arm('end', endGame)),
-      }, state.confirm === 'end' ? 'Tap again to end the game' : 'End game'),
+      }, state.confirm === 'end' ? t('endConfirm') : t('endGame')),
     ),
   );
 }
@@ -965,32 +1039,32 @@ function renderCard() {
   const last = state.cardIndex >= state.players.length - 1;
   const showHint = HINT_AUDIENCE === 'everyone' || isImposter;
   const secret = h('article', { class: isImposter ? 'secret-card is-imposter' : 'secret-card' },
-    h('p', { class: 'eyebrow' }, 'Hint'),
+    h('p', { class: 'eyebrow' }, t('hint')),
     h('p', {
       class: showHint ? 'hint' : 'hint is-masked',
       translate: 'no',
-      'aria-label': showHint ? null : 'Hint hidden',
+      'aria-label': showHint ? null : t('hintHidden'),
     }, showHint ? state.hint : '***'),
     isImposter
-      ? h('p', { class: 'stamp' }, 'Imposter')
+      ? h('p', { class: 'stamp' }, t('brand'))
       : h('p', { class: 'word', translate: 'no' }, state.word),
     h('p', { class: 'note' }, isImposter
-      ? 'You do not know the word. Say something that could fit the hint.'
-      : 'Give one short clue out loud. Do not say the word.'),
+      ? t('imposterNote')
+      : t('playerNote')),
   );
   return screen('card-screen',
-    h('p', { class: 'brand' }, 'Imposter'),
+    h('p', { class: 'brand' }, t('brand')),
     secret,
     h('div', { class: 'actions' },
       h('button', { class: 'btn primary', type: 'button', onClick: act(hideCard) },
-        last ? 'Hide and count votes' : 'Hide and pass on'),
+        last ? t('hideVotes') : t('hidePass')),
     ),
   );
 }
 
 function votesLeftLabel(left) {
-  if (left === 1) return '1 vote left. The round ends on the last one.';
-  return left + ' votes left. The round ends when they are all in.';
+  if (left === 1) return t('votesLeftOne');
+  return t('votesLeft', { n: left });
 }
 
 function renderCount() {
@@ -1005,13 +1079,13 @@ function renderCount() {
   const lastId = ballots.length ? ballots[ballots.length - 1] : null;
   const left = state.players.length - ballots.length;
   return screen('count-screen',
-    h('p', { class: 'brand' }, 'Imposter'),
-    h('p', { class: 'guide' }, 'COUNT THE VOTES IN THE PLAYER LIST ORDER.'),
-    h('p', { class: 'eyebrow' }, tie ? 'Vote again' : 'Now voting'),
+    h('p', { class: 'brand' }, t('brand')),
+    h('p', { class: 'guide' }, t('voteGuide')),
+    h('p', { class: 'eyebrow' }, tie ? t('voteAgain') : t('nowVoting')),
     h('h1', { class: 'headline', translate: 'no' }, voter.name),
     h('p', { class: 'note' }, tie
-      ? 'The first vote was tied. Plus records this vote for ' + joinNames(ids) + '. Minus takes back the last plus.'
-      : 'Plus records this vote. Minus takes back the last plus, then the next plus is this same vote again.'),
+      ? t('tieNote', { names: joinNames(ids) })
+      : t('voteNote')),
     h('div', { class: 'counters' }, ids.map((id, index) => h('div', { class: 'counter' },
       h('span', { class: 'who', translate: 'no' }, nameOf(id)),
       pointsLabel(nameOf(id)),
@@ -1019,14 +1093,14 @@ function renderCount() {
         class: 'btn step',
         type: 'button',
         disabled: id !== lastId,
-        'aria-label': 'Take back the last vote for ' + nameOf(id),
+        'aria-label': t('undoVote', { name: nameOf(id) }),
         onClick: act(() => changeCount(id, -1)),
       }, '−'),
       h('span', { class: 'n' }, String(counts[index])),
       h('button', {
         class: 'btn step plus',
         type: 'button',
-        'aria-label': 'Add ' + voter.name + "'s vote for " + nameOf(id),
+        'aria-label': t('addVote', { voter: voter.name, name: nameOf(id) }),
         onClick: act(() => changeCount(id, 1)),
       }, '+'),
     ))),
@@ -1034,12 +1108,12 @@ function renderCount() {
     h('div', { class: 'actions' },
       tie
         ? null
-        : h('button', { class: 'btn text', type: 'button', onClick: act(passCardsAgain) }, 'Pass the cards again'),
+        : h('button', { class: 'btn text', type: 'button', onClick: act(passCardsAgain) }, t('passAgain')),
       h('button', {
         class: 'btn text',
         type: 'button',
         onClick: act(() => arm('end', endGame)),
-      }, state.confirm === 'end' ? 'Tap again to end the game' : 'End game'),
+      }, state.confirm === 'end' ? t('endConfirm') : t('endGame')),
     ),
   );
 }
@@ -1051,7 +1125,7 @@ function renderTally(row, maxVotes) {
   return h('div', { class: isImposter ? 'tally is-imposter' : 'tally' },
     h('div', { class: 'who-line' },
       h('span', { class: 'who', translate: 'no' }, nameOf(row.id)),
-      isImposter ? h('span', { class: 'tag' }, 'Imposter') : null,
+      isImposter ? h('span', { class: 'tag' }, t('brand')) : null,
     ),
     h('span', { class: 'count' }, String(row.votes)),
     h('div', { class: 'track', 'aria-hidden': 'true' }, fill),
@@ -1073,20 +1147,20 @@ function renderResult() {
   const rows = outcome.counts.slice().sort((left, right) => right.votes - left.votes || seatOf(left.id) - seatOf(right.id));
   const imposterName = nameOf(state.imposterId);
   return screen(outcome.imposterWon ? 'result-screen escaped' : 'result-screen caught',
-    h('p', { class: 'brand' }, 'Imposter'),
+    h('p', { class: 'brand' }, t('brand')),
     h('h1', { class: outcome.imposterWon ? 'headline escaped' : 'headline caught' },
-      outcome.imposterWon ? 'Imposter wins' : 'Players win'),
+      outcome.imposterWon ? t('imposterWins') : t('playersWin')),
     h('p', { class: 'note' }, resultDetail(outcome)),
-    h('p', { class: 'reveal-who' }, 'The imposter was ', h('strong', { translate: 'no' }, imposterName), '.'),
+    h('p', { class: 'reveal-who' }, t('revealWho'), h('strong', { translate: 'no' }, imposterName), '.'),
     h('article', { class: 'secret-card reveal' },
-      h('p', { class: 'eyebrow' }, 'The word'),
+      h('p', { class: 'eyebrow' }, t('theWord')),
       h('p', { class: 'hint', translate: 'no' }, state.hint),
       h('p', { class: 'word', translate: 'no' }, state.word),
     ),
-    h('h2', { class: 'tally-title' }, 'Points'),
-    h('p', { class: 'note' }, 'A correct vote is 1 if the imposter is caught, and 0.5 if the imposter gets away.'),
+    h('h2', { class: 'tally-title' }, t('points')),
+    h('p', { class: 'note' }, t('pointsNote')),
     renderScoreboard(ballots),
-    h('h2', { class: 'tally-title' }, outcome.usedTiebreak ? 'Second vote' : 'Votes'),
+    h('h2', { class: 'tally-title' }, outcome.usedTiebreak ? t('secondVote') : t('votes')),
     h('div', { class: 'tally-list' }, rows.map((row) => renderTally(row, maxVotes))),
     renderResultActions(),
   );
@@ -1094,7 +1168,7 @@ function renderResult() {
 
 function renderResultActions() {
   const more = h('div', { id: 'result-more', class: 'more-actions' },
-    h('button', { class: 'btn ghost', type: 'button', onClick: act(endGame) }, 'Edit players'),
+    h('button', { class: 'btn ghost', type: 'button', onClick: act(endGame) }, t('editPlayers')),
     linkRow(),
   );
   const handle = h('button', {
@@ -1102,12 +1176,12 @@ function renderResultActions() {
     type: 'button',
     'aria-expanded': 'false',
     'aria-controls': 'result-more',
-    'aria-label': 'Show Edit players, Leaderboard, and Palaute',
+    'aria-label': t('showMore'),
   }, h('span', { class: 'grab', 'aria-hidden': 'true' }));
   const drawer = h('div', { class: 'actions actions-drawer' },
     handle,
     more,
-    h('button', { class: 'btn primary', type: 'button', onClick: act(startRound) }, 'Next round'),
+    h('button', { class: 'btn primary', type: 'button', onClick: act(startRound) }, t('nextRound')),
   );
   bindResultDrawer(drawer, handle, more);
   return drawer;
@@ -1129,9 +1203,7 @@ function bindResultDrawer(drawer, handle, more) {
     more.inert = !open;
     more.setAttribute('aria-hidden', open ? 'false' : 'true');
     handle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    handle.setAttribute('aria-label', open
-      ? 'Hide Edit players, Leaderboard, and Palaute'
-      : 'Show Edit players, Leaderboard, and Palaute');
+    handle.setAttribute('aria-label', open ? t('hideMore') : t('showMore'));
   }
 
   function measure() {
@@ -1197,9 +1269,9 @@ function renderScoreboard(ballots) {
   });
   return h('div', { class: 'scoreboard' },
     h('div', { class: 'score-head' },
-      h('span', null, 'Name'),
-      h('span', null, 'Round'),
-      h('span', null, 'Session'),
+      h('span', null, t('name')),
+      h('span', null, t('round')),
+      h('span', null, t('session')),
     ),
     rows.map((player) => {
       const gained = roundTenths(state.roundPoints[scoreKey(player.name)] || 0);
@@ -1208,7 +1280,7 @@ function renderScoreboard(ballots) {
       return h('div', { class: 'score-row' },
         h('span', { class: 'who', translate: 'no' },
           player.name,
-          choice == null ? null : h('span', { class: 'voted' }, 'Voted ' + nameOf(choice)),
+          choice == null ? null : h('span', { class: 'voted' }, t('voted', { name: nameOf(choice) })),
         ),
         h('span', { class: gained > 0 ? 'num gain' : 'num zero' }, '+' + formatPoints(gained)),
         h('span', { class: 'num' }, formatPoints(sessionScore(player.name))),
@@ -1221,7 +1293,7 @@ function openBoard() {
   state.confirm = null;
   state.phase = 'board';
   state.remoteBoard = null;
-  state.boardStatus = 'Reading the sheet…';
+  state.boardStatus = 'readingSheet';
   save();
   render();
   refreshBoard();
@@ -1233,10 +1305,10 @@ function renderBoard() {
     .map((key) => board.players[key])
     .sort((left, right) => right.points - left.points || left.name.localeCompare(right.name));
   return screen('board-screen',
-    h('p', { class: 'brand' }, 'Imposter'),
-    h('h1', { class: 'headline' }, 'Leaderboard'),
-    h('p', { class: 'note' }, 'Saved in imposter_scores. A correct vote is 1 if the imposter is caught, and 0.5 if they get away. An escape is half the players.'),
-    state.boardStatus ? h('p', { class: 'status alert', role: 'status' }, state.boardStatus) : null,
+    h('p', { class: 'brand' }, t('brand')),
+    h('h1', { class: 'headline' }, t('leaderboard')),
+    h('p', { class: 'note' }, t('boardNote')),
+    state.boardStatus ? h('p', { class: 'status alert', role: 'status' }, t(state.boardStatus)) : null,
     leaders.length
       ? h('div', { class: 'scoreboard' }, leaders.map((player, index) => h('div', { class: 'score-row board-row' },
         h('span', { class: 'who', translate: 'no' }, (index + 1) + '. ' + player.name),
@@ -1244,23 +1316,23 @@ function renderBoard() {
       )))
       : null,
     !leaders.length && !state.boardStatus
-      ? h('p', { class: 'note' }, 'No finished rounds yet.')
+      ? h('p', { class: 'note' }, t('noRounds'))
       : null,
     board.history.length
-      ? h('h2', { class: 'tally-title' }, 'Recent rounds')
+      ? h('h2', { class: 'tally-title' }, t('recent'))
       : null,
     h('div', { class: 'history' }, board.history.map((item) => h('div', { class: 'history-item' },
-      h('p', { class: 'history-title' }, item.imposterWon ? 'Imposter got away' : 'Imposter caught'),
+      h('p', { class: 'history-title' }, item.imposterWon ? t('gotAway') : t('caught')),
       h('p', { class: 'note' }, (item.scores || []).map((score) => score.name + ' +' + formatPoints(score.points)).join(' · ')),
     ))),
     h('div', { class: 'actions' },
-      h('button', { class: 'btn primary', type: 'button', onClick: act(endGame) }, 'Back to players'),
+      h('button', { class: 'btn primary', type: 'button', onClick: act(endGame) }, t('backPlayers')),
       leaders.length
         ? h('button', {
           class: 'btn text',
           type: 'button',
           onClick: act(clearBoard),
-        }, state.confirm === 'clear-board' ? 'Tap again to clear history' : 'Clear history')
+        }, state.confirm === 'clear-board' ? t('clearConfirm') : t('clearHistory'))
         : null,
     ),
   );
@@ -1268,11 +1340,11 @@ function renderBoard() {
 
 function renderError() {
   return screen('error-screen',
-    h('p', { class: 'brand' }, 'Imposter'),
-    h('h1', { class: 'headline' }, 'Something broke'),
-    h('p', { class: 'note' }, 'This round hit a problem. End it and deal again.'),
+    h('p', { class: 'brand' }, t('brand')),
+    h('h1', { class: 'headline' }, t('broke')),
+    h('p', { class: 'note' }, t('roundProblem')),
     h('div', { class: 'actions' },
-      h('button', { class: 'btn primary', type: 'button', onClick: act(endGame) }, 'End game'),
+      h('button', { class: 'btn primary', type: 'button', onClick: act(endGame) }, t('endGame')),
     ),
   );
 }
@@ -1307,15 +1379,16 @@ function render() {
 }
 
 function boot() {
-  if (!window.ImposterLogic || !window.ImposterSheet || !Array.isArray(window.WORD_PACK)) {
+  if (!window.ImposterLogic || !window.ImposterSheet || !window.STRINGS || !Array.isArray(window.WORD_PACK)) {
     document.getElementById('app').replaceChildren(
       Object.assign(document.createElement('p'), { textContent: 'The game files did not load.' }),
     );
     return;
   }
+  document.documentElement.lang = LANGUAGE;
   const saved = loadRaw();
   if (saved) state = applySaved(saved);
-  if (state.phase === 'board') state.boardStatus = 'Reading the sheet…';
+  if (state.phase === 'board') state.boardStatus = 'readingSheet';
   render();
   if (state.phase === 'board') refreshBoard();
   if (ImposterSheet.url()) refreshWords();
