@@ -6,6 +6,8 @@
 // Execute as: Me
 // Who has access: Anyone
 // Copy the URL that ends in /exec into the game.
+// After later edits: Deploy → Manage deployments → pencil → New version → Deploy.
+// Saving this file does not change the /exec address until that new version is published.
 
 var SHEET_NAME = 'scores';
 
@@ -27,8 +29,10 @@ function doGet(e) {
   return json_(readBoard_());
 }
 
-// Tabs named words_yleinen, words_geometria, and so on.
-// Column A is the hint. Columns B, C, D, and any further columns on that row are the words.
+// Tabs named words_yleinen, words_maantiede, and so on.
+// A1 is the creation time. A2 is the creator. Those two rows have no words beside them.
+// After that, column A is the hint and the following columns are the words.
+// An older tab that starts with a hint, or with a hint/vihje header, still reads as before.
 function readWords_() {
   var sheets = SpreadsheetApp.getActive().getSheets();
   var packs = [];
@@ -39,19 +43,11 @@ function readWords_() {
     if (!label) label = name;
     var values = sheets[s].getDataRange().getValues();
     var categories = [];
-    var start = 0;
-    if (values.length) {
-      var head = String(values[0][0] || '').trim().toLowerCase();
-      if (head === 'hint' || head === 'vihje') start = 1;
-    }
+    var start = wordStart_(values);
     for (var r = start; r < values.length; r++) {
       var hint = String(values[r][0] || '').trim();
       if (!hint) continue;
-      var words = [];
-      for (var c = 1; c < values[r].length; c++) {
-        var word = String(values[r][c] || '').trim();
-        if (word) words.push(word);
-      }
+      var words = rowWords_(values[r]);
       if (words.length) categories.push({ hint: hint, words: words });
     }
     if (categories.length) packs.push({ id: name, label: label, categories: categories });
@@ -59,36 +55,165 @@ function readWords_() {
   return { packs: packs };
 }
 
+function rowWords_(row) {
+  var words = [];
+  for (var c = 1; c < row.length; c++) {
+    var word = String(row[c] || '').trim();
+    if (word) words.push(word);
+  }
+  return words;
+}
+
+function wordStart_(values) {
+  if (!values.length) return 0;
+  var head = String(values[0][0] || '').trim().toLowerCase();
+  if (head === 'hint' || head === 'vihje') return 1;
+  var start = 0;
+  if (!rowWords_(values[0]).length) start = 1;
+  if (start === 1 && values.length > 1 && !rowWords_(values[1]).length) start = 2;
+  return start;
+}
+
 function doPost(e) {
-  var body = JSON.parse(e.postData.contents);
-  if (body.feedback) return json_(writeFeedback_(body));
-  if (body.clear) {
-    var clearing = sheet_();
-    if (clearing.getLastRow() > 1) {
-      clearing.getRange(2, 1, clearing.getLastRow() - 1, 5).clearContent();
+  try {
+    var body = JSON.parse(e.postData.contents);
+    if (body.wordPack) return json_(writeWordPack_(body));
+    if (body.feedback) return json_(writeFeedback_(body));
+    if (body.clear) {
+      var clearing = sheet_();
+      if (clearing.getLastRow() > 1) {
+        clearing.getRange(2, 1, clearing.getLastRow() - 1, 5).clearContent();
+      }
+      return json_({ ok: true });
     }
+    var id = String(body.id || '');
+    if (!id) return json_({ ok: false });
+    var existing = sheet_().getDataRange().getValues();
+    for (var i = 1; i < existing.length; i++) {
+      if (String(existing[i][0]) === id) return json_({ ok: true, duplicate: true });
+    }
+    var result = body.imposterWon ? 'away' : 'caught';
+    var at = body.at || new Date().toISOString();
+    var scores = Array.isArray(body.scores) ? body.scores : [];
+    scores.forEach(function (score) {
+      sheet_().appendRow([id, at, result, String(score.name || ''), Number(score.points) || 0]);
+    });
     return json_({ ok: true });
+  } catch (err) {
+    var message = err && err.message ? String(err.message) : String(err);
+    if (message.length > 180) message = message.slice(0, 180);
+    return json_({ ok: false, error: message });
   }
-  var id = String(body.id || '');
-  if (!id) return json_({ ok: false });
-  var existing = sheet_().getDataRange().getValues();
-  for (var i = 1; i < existing.length; i++) {
-    if (String(existing[i][0]) === id) return json_({ ok: true, duplicate: true });
+}
+
+function findSheet_(name) {
+  var ss = SpreadsheetApp.getActive();
+  if (!ss) return null;
+  var exact = ss.getSheetByName(name);
+  if (exact) return exact;
+  var want = String(name || '').trim().toLowerCase();
+  if (!want) return null;
+  var sheets = ss.getSheets();
+  for (var i = 0; i < sheets.length; i++) {
+    var title = String(sheets[i].getName() || '').replace(/\u00a0/g, ' ').trim().toLowerCase();
+    if (title === want) return sheets[i];
   }
-  var result = body.imposterWon ? 'away' : 'caught';
-  var at = body.at || new Date().toISOString();
-  var scores = Array.isArray(body.scores) ? body.scores : [];
-  scores.forEach(function (score) {
-    sheet_().appendRow([id, at, result, String(score.name || ''), Number(score.points) || 0]);
-  });
-  return json_({ ok: true });
+  return null;
 }
 
 function namedSheet_(name, headers) {
-  var sheet = SpreadsheetApp.getActive().getSheetByName(name);
+  var ss = SpreadsheetApp.getActive();
+  var sheet = findSheet_(name);
+  if (!sheet && ss) sheet = ss.insertSheet(name);
   if (!sheet) return null;
   if (sheet.getLastRow() === 0) sheet.appendRow(headers);
   return sheet;
+}
+
+function ideaHeaders_(sheet) {
+  var headers = ['at', 'part', 'current', 'wanted', 'name'];
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(headers);
+    return;
+  }
+  var row = sheet.getRange(1, 1, 1, headers.length).getValues()[0];
+  for (var c = 0; c < headers.length; c++) {
+    if (!String(row[c] || '').trim()) sheet.getRange(1, c + 1).setValue(headers[c]);
+  }
+}
+
+function ideaSheet_() {
+  var names = ['improvement', 'improvements', 'kehitysidea', 'kehitysehdotus', 'kehitysideat'];
+  var headers = ['at', 'part', 'current', 'wanted', 'name'];
+  for (var i = 0; i < names.length; i++) {
+    var found = findSheet_(names[i]);
+    if (!found) continue;
+    ideaHeaders_(found);
+    return found;
+  }
+  return namedSheet_('improvement', headers);
+}
+
+function clipText_(value, max) {
+  var text = String(value || '').trim().replace(/\s+/g, ' ');
+  if (text.length > max) text = text.slice(0, max);
+  return text;
+}
+
+function wordSheetTitle_(label) {
+  var name = String(label || '').replace(/[\[\]*?:/\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (name.toLowerCase().indexOf('words_') === 0) name = name.substring('words_'.length).trim();
+  if (name.length > 80) name = name.slice(0, 80).trim();
+  if (!name) return '';
+  var title = 'words_' + name;
+  if (title.length > 99) title = title.slice(0, 99).trim();
+  return title.length > 'words_'.length ? title : '';
+}
+
+function padRow_(row, width) {
+  var copy = row.slice();
+  while (copy.length < width) copy.push('');
+  return copy;
+}
+
+function writeWordPack_(body) {
+  var title = wordSheetTitle_(body && body.name);
+  var creator = clipText_(body && body.creator, 40);
+  var pairs = Array.isArray(body && body.pairs) ? body.pairs : [];
+  var rows = [];
+  var seen = {};
+  var width = 2;
+  for (var i = 0; i < pairs.length && rows.length < 40; i++) {
+    var hint = clipText_(pairs[i] && pairs[i].hint, 40);
+    var list = pairs[i] && pairs[i].words;
+    var words = [];
+    if (Array.isArray(list)) {
+      for (var w = 0; w < list.length && words.length < 5; w++) {
+        var extra = clipText_(list[w], 40);
+        if (extra) words.push(extra);
+      }
+    }
+    if (!words.length) {
+      var single = clipText_(pairs[i] && pairs[i].word, 40);
+      if (single) words.push(single);
+    }
+    if (!hint || !words.length) continue;
+    var key = hint.toLowerCase() + '\n' + words.join('\n').toLowerCase();
+    if (seen[key]) continue;
+    seen[key] = true;
+    var row = [hint].concat(words);
+    if (row.length > width) width = row.length;
+    rows.push(row);
+  }
+  if (!title || !creator || rows.length < 5) return { ok: false };
+  var ss = SpreadsheetApp.getActive();
+  if (!ss) return { ok: false, error: 'words' };
+  if (findSheet_(title)) return { ok: false, error: 'packExists' };
+  var sheet = ss.insertSheet(title);
+  var grid = [padRow_([new Date().toISOString(), ''], width), padRow_([creator, ''], width)];
+  for (var r = 0; r < rows.length; r++) grid.push(padRow_(rows[r], width));
+  sheet.getRange(1, 1, grid.length, width).setValues(grid);
+  return { ok: true, id: title };
 }
 
 function clipFeedback_(value) {
@@ -103,12 +228,14 @@ function writeFeedback_(body) {
   var part = clipFeedback_(body && body.part);
   var current = clipFeedback_(body && body.current);
   var wanted = clipFeedback_(body && body.wanted);
+  var sender = clipFeedback_(body && body.name);
+  if (sender.length > 40) sender = sender.slice(0, 40);
   var at = new Date().toISOString();
   if (kind === 'idea') {
-    if (!part || !current || !wanted) return { ok: false };
-    var ideas = namedSheet_('improvement', ['at', 'part', 'current', 'wanted']);
+    if (!sender || !part || !current || !wanted) return { ok: false };
+    var ideas = ideaSheet_();
     if (!ideas) return { ok: false, error: 'improvement' };
-    ideas.appendRow([at, part, current, wanted]);
+    ideas.appendRow([at, part, current, wanted, sender]);
     return { ok: true };
   }
   if (!message) return { ok: false };

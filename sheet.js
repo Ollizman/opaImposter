@@ -104,7 +104,27 @@
     return fetch(current, {
       method: 'POST',
       body: JSON.stringify(payload),
-    }).then(function (response) { return response.json(); });
+    }).then(function (response) {
+      return response.text().then(function (text) {
+        try {
+          return JSON.parse(text);
+        } catch (err) {
+          var failure = new Error('sheet');
+          var detail = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+          failure.detail = detail.length > 180 ? detail.slice(0, 180) : detail;
+          throw failure;
+        }
+      });
+    });
+  }
+
+  function sendWordPack(pack) {
+    return send({
+      wordPack: true,
+      name: pack && pack.name,
+      creator: pack && pack.creator,
+      pairs: pack && pack.pairs,
+    });
   }
 
   function sendFeedback(note) {
@@ -112,6 +132,7 @@
       feedback: true,
       kind: note && note.kind,
       text: note && note.text,
+      name: note && note.name,
       part: note && note.part,
       current: note && note.current,
       wanted: note && note.wanted,
@@ -160,6 +181,7 @@
     rememberLocal: rememberLocal,
     send: send,
     sendFeedback: sendFeedback,
+    sendWordPack: sendWordPack,
     read: read,
     readWords: readWords,
   };

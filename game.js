@@ -5,10 +5,13 @@ const ImposterSheet = window.ImposterSheet;
 const STORAGE_KEY = 'opa-imposter-v2';
 const USED_WORDS_KEY = 'opa-imposter-used-words';
 const MAX_PLAYERS = 10;
+const MIN_PAIRS = 5;
+const MAX_PAIRS = 40;
+const MAX_WORDS = 5;
 const ROUND_ORDER = 'random';
 const HINT_AUDIENCE = 'imposter';
 const LANGUAGE = 'fi';
-const PLAYING = new Set(['pass-card', 'tally', 'tally-tie', 'result']);
+const PLAYING = new Set(['pass-card', 'tally', 'tally-tie', 'guess', 'result']);
 const RULES = ['rule1', 'rule2', 'rule3', 'rule4'];
 
 function t(key, values) {
@@ -188,7 +191,9 @@ function sameMembers(order, ids) {
 function snapshot() {
   const phase = state.phase === 'feedback'
     ? (state.feedbackReturn === 'result' ? 'result' : 'setup')
-    : ImposterLogic.publicPhase(state.phase);
+    : state.phase === 'word-set'
+      ? 'setup'
+      : ImposterLogic.publicPhase(state.phase);
   const playing = phase !== 'setup';
   return {
     phase: phase,
@@ -204,6 +209,7 @@ function snapshot() {
     tieCounts: playing && state.tiebreakIds ? countsFromIds(state.tiebreakIds, state.tieBallots) : [],
     ballots: playing ? state.ballots : [],
     tieBallots: playing ? state.tieBallots : [],
+    wordGuess: playing && (state.wordGuess === 'yes' || state.wordGuess === 'no') ? state.wordGuess : '',
     sessionScores: state.sessionScores,
     roundPoints: playing ? state.roundPoints : {},
     roundAwarded: playing ? state.roundAwarded : false,
@@ -286,7 +292,7 @@ function validate(data, players, phase) {
     validBallot(ids, tieBallots, tieIds, true);
     return;
   }
-  if (phase === 'result') {
+  if (phase === 'result' || phase === 'guess') {
     validBallot(ids, ballots, ids, false);
     const counts = countsFromIds(ids, ballots);
     let tieCounts = [];
@@ -294,7 +300,14 @@ function validate(data, players, phase) {
       validBallot(ids, tieBallots, tieIds, false);
       tieCounts = countsFromIds(tieIds, tieBallots);
     }
-    ImposterLogic.settleCounts(ids, counts, tieIds, tieCounts, data.imposterId);
+    const outcome = ImposterLogic.settleCounts(ids, counts, tieIds, tieCounts, data.imposterId);
+    const guess = data.wordGuess;
+    if (guess && guess !== 'yes' && guess !== 'no') throw new Error('guess');
+    if (phase === 'guess') {
+      if (outcome.imposterWon || guess) throw new Error('guess');
+      return;
+    }
+    if (guess && outcome.imposterWon) throw new Error('guess');
     return;
   }
   throw new Error('phase');
@@ -343,6 +356,7 @@ function applySaved(data) {
     tieCounts: [],
     ballots: ballots.slice(),
     tieBallots: tieBallots.slice(),
+    wordGuess: data.wordGuess === 'yes' || data.wordGuess === 'no' ? data.wordGuess : '',
     confirm: null,
     draft: '',
     formError: '',
@@ -530,6 +544,7 @@ function startRound() {
   state.ballots = [];
   state.tiebreakIds = null;
   state.tieBallots = [];
+  state.wordGuess = '';
   state.confirm = null;
   state.roundPoints = {};
   state.roundAwarded = false;
@@ -616,7 +631,7 @@ function changeCount(id, delta) {
     return;
   }
   if (tie) {
-    enterResult();
+    finishVote();
     return;
   }
   const judged = ImposterLogic.judgeCounts(playerIds(), countsFromPlayers(state.ballots));
@@ -630,6 +645,44 @@ function changeCount(id, delta) {
   }
   state.tiebreakIds = null;
   state.tieBallots = [];
+  finishVote();
+}
+
+function currentOutcome() {
+  const ids = playerIds();
+  const tieCounts = state.tiebreakIds ? countsFromIds(state.tiebreakIds, state.tieBallots) : [];
+  const outcome = ImposterLogic.settleCounts(
+    ids,
+    countsFromPlayers(state.ballots),
+    state.tiebreakIds,
+    tieCounts,
+    state.imposterId,
+  );
+  const guessed = state.wordGuess === 'yes' ? true : state.wordGuess === 'no' ? false : null;
+  return {
+    usedTiebreak: outcome.usedTiebreak,
+    reason: outcome.reason,
+    counts: outcome.counts,
+    guessed: guessed,
+    imposterWon: outcome.imposterWon || guessed === true,
+  };
+}
+
+function finishVote() {
+  state.wordGuess = '';
+  const outcome = currentOutcome();
+  if (!outcome.imposterWon) {
+    state.phase = 'guess';
+    save();
+    render();
+    return;
+  }
+  enterResult();
+}
+
+function finishGuess(correct) {
+  if (state.phase !== 'guess') return;
+  state.wordGuess = correct ? 'yes' : 'no';
   enterResult();
 }
 
@@ -643,15 +696,7 @@ function enterResult() {
 function awardRound() {
   if (state.roundAwarded) return;
   const ids = playerIds();
-  const counts = countsFromPlayers(state.ballots);
-  const tieCounts = state.tiebreakIds ? countsFromIds(state.tiebreakIds, state.tieBallots) : [];
-  const outcome = ImposterLogic.settleCounts(
-    ids,
-    counts,
-    state.tiebreakIds,
-    tieCounts,
-    state.imposterId,
-  );
+  const outcome = currentOutcome();
   const deciding = outcome.usedTiebreak ? state.tieBallots : state.ballots;
   const roundPoints = {};
   ids.forEach((id, index) => {
@@ -738,6 +783,8 @@ function progressLabel() {
 }
 
 function resultDetail(outcome) {
+  if (outcome.guessed === true) return t('guessedWord');
+  if (outcome.guessed === false) return t('missedWord');
   if (outcome.reason === 'tie') return t('tieResult');
   if (outcome.reason === 'miss') return t('missResult');
   if (outcome.usedTiebreak && outcome.imposterWon) return t('tieOther');
@@ -851,6 +898,7 @@ function openFeedback() {
   state.feedbackSending = false;
   if (state.feedbackKind !== 'idea') state.feedbackKind = 'note';
   if (typeof state.feedbackText !== 'string') state.feedbackText = '';
+  if (typeof state.feedbackName !== 'string') state.feedbackName = '';
   if (typeof state.feedbackPart !== 'string') state.feedbackPart = '';
   if (typeof state.feedbackCurrent !== 'string') state.feedbackCurrent = '';
   if (typeof state.feedbackWanted !== 'string') state.feedbackWanted = '';
@@ -869,11 +917,12 @@ function closeFeedback() {
 function sendFeedback() {
   const kind = state.feedbackKind === 'idea' ? 'idea' : 'note';
   const text = String(state.feedbackText || '').trim();
+  const name = String(state.feedbackName || '').trim();
   const part = String(state.feedbackPart || '').trim();
   const current = String(state.feedbackCurrent || '').trim();
   const wanted = String(state.feedbackWanted || '').trim();
   if (state.feedbackSending) return;
-  if (kind === 'idea' ? (!part || !current || !wanted) : !text) {
+  if (kind === 'idea' ? (!name || !part || !current || !wanted) : !text) {
     state.feedbackStatus = kind === 'idea' ? 'feedbackNeed' : '';
     if (kind === 'note') return;
     render();
@@ -885,6 +934,7 @@ function sendFeedback() {
   ImposterSheet.sendFeedback({
     kind: kind,
     text: text,
+    name: name,
     part: part,
     current: current,
     wanted: wanted,
@@ -894,6 +944,7 @@ function sendFeedback() {
       state.feedbackSending = false;
       if (result && result.ok) {
         state.feedbackText = '';
+        state.feedbackName = '';
         state.feedbackPart = '';
         state.feedbackCurrent = '';
         state.feedbackWanted = '';
@@ -902,23 +953,26 @@ function sendFeedback() {
         state.feedbackStatus = 'feedbackMissing';
       } else if (result && result.error === 'improvement') {
         state.feedbackStatus = 'improvementMissing';
+      } else if (result && result.error) {
+        state.feedbackStatus = String(result.error);
       } else {
         state.feedbackStatus = 'feedbackScript';
       }
       render();
     })
-    .catch(() => {
+    .catch((err) => {
       if (state.phase !== 'feedback') return;
       state.feedbackSending = false;
-      state.feedbackStatus = 'feedbackFailed';
+      state.feedbackStatus = err && err.detail ? err.detail : 'feedbackFailed';
       render();
     });
 }
 
-function feedbackField(stateKey, labelKey, placeholderKey) {
-  const field = h('textarea', {
-    class: 'feedback-field',
-    maxlength: '500',
+function feedbackField(stateKey, labelKey, placeholderKey, short) {
+  const field = h(short ? 'input' : 'textarea', {
+    class: short ? 'feedback-field is-short' : 'feedback-field',
+    type: short ? 'text' : null,
+    maxlength: short ? '40' : '500',
     placeholder: t(placeholderKey),
     'aria-label': t(labelKey),
   });
@@ -969,6 +1023,7 @@ function renderFeedback() {
     h('p', { class: 'note' }, idea ? t('ideaNote') : t('feedbackNote')),
     idea
       ? h('div', { class: 'fields' },
+        feedbackField('feedbackName', 'senderLabel', 'senderPlaceholder', true),
         feedbackField('feedbackPart', 'partLabel', 'partPlaceholder'),
         feedbackField('feedbackCurrent', 'currentLabel', 'currentPlaceholder'),
         feedbackField('feedbackWanted', 'wantedLabel', 'wantedPlaceholder'),
@@ -985,6 +1040,282 @@ function renderFeedback() {
         onClick: act(sendFeedback),
       }, t('send')),
       h('button', { class: 'btn text', type: 'button', onClick: act(closeFeedback) }, t('back')),
+    ),
+  );
+}
+
+function blankHint() {
+  return { hint: '', words: [''] };
+}
+
+function blankPairs() {
+  const pairs = [];
+  for (let i = 0; i < MIN_PAIRS; i++) pairs.push(blankHint());
+  return pairs;
+}
+
+function hintWordList(pair) {
+  if (pair && Array.isArray(pair.words) && pair.words.length) return pair.words.slice(0, MAX_WORDS);
+  if (pair && typeof pair.word === 'string') return [pair.word];
+  return [''];
+}
+
+function filledPairCount() {
+  return (state.wordSetPairs || []).filter((pair) => {
+    const hint = String(pair.hint || '').trim();
+    const words = hintWordList(pair).some((word) => String(word || '').trim());
+    return hint && words;
+  }).length;
+}
+
+function wordSetReady() {
+  return String(state.wordSetName || '').trim()
+    && String(state.wordSetCreator || '').trim()
+    && filledPairCount() >= MIN_PAIRS;
+}
+
+function pairCountText() {
+  return t('pairCount', { n: filledPairCount(), min: MIN_PAIRS });
+}
+
+function refreshWordSetApply() {
+  const count = document.getElementById('pair-count');
+  if (count) count.textContent = pairCountText();
+  const button = document.getElementById('save-pack');
+  if (button) button.disabled = state.wordSetSending || !wordSetReady();
+  if (!state.wordSetStatus || state.wordSetStatus === 'sending') return;
+  state.wordSetStatus = '';
+  const alert = document.querySelector('.word-set-screen .status');
+  if (alert) alert.remove();
+}
+
+function openWordSet() {
+  state.phase = 'word-set';
+  state.wordSetStatus = '';
+  state.wordSetSending = false;
+  if (typeof state.wordSetName !== 'string') state.wordSetName = '';
+  if (typeof state.wordSetCreator !== 'string') state.wordSetCreator = '';
+  if (!Array.isArray(state.wordSetPairs) || state.wordSetPairs.length < 1) {
+    state.wordSetPairs = blankPairs();
+  }
+  save();
+  render();
+}
+
+function closeWordSet() {
+  state.phase = 'setup';
+  state.wordSetStatus = '';
+  state.wordSetSending = false;
+  save();
+  render();
+}
+
+function addWordPair() {
+  if (!Array.isArray(state.wordSetPairs)) state.wordSetPairs = blankPairs();
+  if (state.wordSetPairs.length >= MAX_PAIRS) return;
+  state.wordSetPairs.push(blankHint());
+  state.wordSetStatus = '';
+  render();
+}
+
+function removeWordPair(index) {
+  if (!Array.isArray(state.wordSetPairs)) return;
+  if (state.wordSetPairs.length <= 1) {
+    state.wordSetPairs[0] = blankHint();
+  } else {
+    state.wordSetPairs.splice(index, 1);
+  }
+  state.wordSetStatus = '';
+  render();
+}
+
+function saveWordSet() {
+  const name = String(state.wordSetName || '').trim();
+  const creator = String(state.wordSetCreator || '').trim();
+  const pairs = (state.wordSetPairs || []).map((pair) => ({
+    hint: String(pair.hint || '').trim(),
+    words: hintWordList(pair).map((word) => String(word || '').trim()).filter(Boolean).slice(0, MAX_WORDS),
+  })).filter((pair) => pair.hint && pair.words.length);
+  if (state.wordSetSending) return;
+  if (!name || !creator || pairs.length < MIN_PAIRS) {
+    state.wordSetStatus = 'wordSetNeed';
+    render();
+    return;
+  }
+  state.wordSetSending = true;
+  state.wordSetStatus = 'sending';
+  render();
+  ImposterSheet.sendWordPack({ name: name, creator: creator, pairs: pairs })
+    .then((result) => {
+      if (state.phase !== 'word-set') return;
+      state.wordSetSending = false;
+      if (result && result.ok && result.id) {
+        state.wordSetName = '';
+        state.wordSetCreator = '';
+        state.wordSetPairs = blankPairs();
+        state.wordSetStatus = '';
+        state.wordPackId = result.id;
+        state.phase = 'setup';
+        save();
+        refreshWords();
+        return;
+      }
+      const detail = result && result.error ? String(result.error) : '';
+      state.wordSetStatus = detail === 'packExists'
+        ? 'packExists'
+        : detail.indexOf(' ') === -1
+          ? 'wordSetFailed'
+          : detail;
+      render();
+    })
+    .catch((err) => {
+      if (state.phase !== 'word-set') return;
+      state.wordSetSending = false;
+      state.wordSetStatus = err && err.detail ? err.detail : 'wordSetFailed';
+      render();
+    });
+}
+
+function wordSetField(stateKey, labelKey, placeholderKey) {
+  const field = h('input', {
+    type: 'text',
+    class: 'pair-field',
+    maxlength: '40',
+    placeholder: t(placeholderKey),
+    'aria-label': t(labelKey),
+    autocomplete: 'off',
+    autocapitalize: 'words',
+  });
+  field.value = state[stateKey] || '';
+  field.addEventListener('input', () => {
+    state[stateKey] = field.value;
+    refreshWordSetApply();
+  });
+  return h('label', { class: 'feedback-block' },
+    h('span', { class: 'eyebrow' }, t(labelKey)),
+    field,
+  );
+}
+
+function hintField(pair, index) {
+  const field = h('input', {
+    type: 'text',
+    class: 'pair-field',
+    maxlength: '40',
+    placeholder: t('hintPlaceholder'),
+    'aria-label': t('hintLabel') + ' ' + (index + 1),
+    autocomplete: 'off',
+    autocapitalize: 'words',
+  });
+  field.value = pair.hint || '';
+  field.addEventListener('input', () => {
+    pair.hint = field.value;
+    refreshWordSetApply();
+  });
+  return field;
+}
+
+function wordField(pair, wordIndex, hintIndex) {
+  const words = hintWordList(pair);
+  const field = h('input', {
+    type: 'text',
+    class: 'pair-field',
+    maxlength: '40',
+    placeholder: t('wordPlaceholder'),
+    'aria-label': t('hintLabel') + ' ' + (hintIndex + 1) + ', ' + t('wordLabel').toLowerCase() + ' ' + (wordIndex + 1),
+    autocomplete: 'off',
+    autocapitalize: 'words',
+  });
+  field.value = words[wordIndex] || '';
+  field.addEventListener('input', () => {
+    const list = hintWordList(pair);
+    list[wordIndex] = field.value;
+    pair.words = list;
+    refreshWordSetApply();
+  });
+  return field;
+}
+
+function addHintWord(index) {
+  const pair = state.wordSetPairs && state.wordSetPairs[index];
+  if (!pair) return;
+  const words = hintWordList(pair);
+  if (words.length >= MAX_WORDS) return;
+  pair.words = words.concat('');
+  state.wordSetStatus = '';
+  render();
+}
+
+function removeHintWord(index, wordIndex) {
+  const pair = state.wordSetPairs && state.wordSetPairs[index];
+  if (!pair) return;
+  const words = hintWordList(pair).slice();
+  if (words.length <= 1) return;
+  words.splice(wordIndex, 1);
+  pair.words = words;
+  state.wordSetStatus = '';
+  render();
+}
+
+function renderWordSet() {
+  const pairs = Array.isArray(state.wordSetPairs) ? state.wordSetPairs : [];
+  return screen('word-set-screen',
+    h('p', { class: 'brand' }, t('brand')),
+    h('h1', { class: 'headline' }, t('setTitle')),
+    h('p', { class: 'note' }, t('setNote')),
+    wordSetField('wordSetName', 'setNameLabel', 'setNamePlaceholder'),
+    wordSetField('wordSetCreator', 'creatorLabel', 'creatorPlaceholder'),
+    h('div', { class: 'pairs' }, pairs.map((pair, index) => {
+      const words = hintWordList(pair);
+      return h('div', { class: 'hint-block' },
+        h('div', { class: 'hint-line' },
+          hintField(pair, index),
+          h('button', {
+            class: 'btn tiny',
+            type: 'button',
+            'aria-label': t('removePair'),
+            onClick: act(() => removeWordPair(index)),
+          }, '×'),
+        ),
+        h('div', { class: 'pairs' }, words.map((word, wordIndex) => h('div', { class: 'hint-line' },
+          wordField(pair, wordIndex, index),
+          words.length > 1
+            ? h('button', {
+              class: 'btn tiny',
+              type: 'button',
+              'aria-label': t('removeWord'),
+              onClick: act(() => removeHintWord(index, wordIndex)),
+            }, '×')
+            : h('span', { class: 'spacer', 'aria-hidden': 'true' }, ''),
+        ))),
+        words.length < MAX_WORDS
+          ? h('button', {
+            class: 'btn text',
+            type: 'button',
+            onClick: act(() => addHintWord(index)),
+          }, t('addWord'))
+          : null,
+      );
+    })),
+    pairs.length < MAX_PAIRS
+      ? h('button', { class: 'btn text', type: 'button', onClick: act(addWordPair) }, t('addPair'))
+      : null,
+    h('p', { id: 'pair-count', class: 'note' }, pairCountText()),
+    state.wordSetStatus
+      ? h('p', {
+        class: state.wordSetStatus === 'sending' ? 'status' : 'status alert',
+        role: 'status',
+      }, t(state.wordSetStatus))
+      : null,
+    h('div', { class: 'actions' },
+      h('button', {
+        id: 'save-pack',
+        class: 'btn primary',
+        type: 'button',
+        disabled: state.wordSetSending || !wordSetReady(),
+        onClick: act(saveWordSet),
+      }, t('saveSet')),
+      h('button', { class: 'btn text', type: 'button', onClick: act(closeWordSet) }, t('back')),
     ),
   );
 }
@@ -1008,6 +1339,7 @@ function renderPackPicker() {
         onClick: act(() => choosePack(pack.id)),
       }, pack.label)))
       : null,
+    h('button', { class: 'btn text', type: 'button', onClick: act(openWordSet) }, t('newSet')),
   );
 }
 
@@ -1132,22 +1464,85 @@ function renderTally(row, maxVotes) {
   );
 }
 
-function renderResult() {
-  const ids = state.players.map((player) => player.id);
-  const tieCounts = state.tiebreakIds ? countsFromIds(state.tiebreakIds, state.tieBallots) : [];
-  const outcome = ImposterLogic.settleCounts(
-    ids,
-    countsFromPlayers(state.ballots),
-    state.tiebreakIds,
-    tieCounts,
-    state.imposterId,
+function svgNode(name, attrs) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+  Object.keys(attrs || {}).forEach((key) => node.setAttribute(key, String(attrs[key])));
+  for (let i = 2; i < arguments.length; i += 1) {
+    if (arguments[i]) node.append(arguments[i]);
+  }
+  return node;
+}
+
+function snowScene(mode) {
+  const crew = state.players.filter((player) => player.id !== state.imposterId);
+  const count = Math.max(crew.length, 1);
+  const scale = count > 6 ? 0.7 : 1;
+  const scene = h('div', { class: 'snow-scene is-' + mode, 'aria-hidden': 'true' });
+  const sky = svgNode('rect', { class: 'sky', x: 0, y: 0, width: 360, height: 210 });
+  const ground = svgNode('rect', { class: 'ground', x: 0, y: 176, width: 360, height: 34 });
+  const beam = svgNode('rect', { class: 'beam', x: 0, y: 58, width: 248, height: 14 });
+  const lip = svgNode('g', { class: 'roof-snow' });
+  for (let i = 0; i < 7; i += 1) {
+    lip.append(svgNode('ellipse', { cx: 22 + i * 34, cy: 50, rx: 22, ry: 14 }));
+    lip.append(svgNode('circle', { class: 'flake', cx: 30 + i * 32, cy: 74, r: i % 2 ? 4 : 5 }));
+  }
+  const drift = svgNode('ellipse', { class: 'drift', cx: 124, cy: 156, rx: 118, ry: 28 });
+  const drawing = svgNode('svg', { viewBox: '0 0 360 210', role: 'img' }, sky, ground, beam, lip);
+  const aimX = 304;
+  const aimY = 118;
+  crew.forEach((player, index) => {
+    const x = count === 1 ? 124 : 52 + (index * 156) / (count - 1);
+    const group = svgNode('g', { class: 'figure crew', transform: 'translate(' + x + ' 96) scale(' + scale + ')' });
+    group.append(
+      svgNode('circle', { class: 'head tone-' + (index % 3), cx: 0, cy: 16, r: 14 }),
+      svgNode('rect', { class: 'body', x: -15, y: 28, width: 30, height: 40, rx: 10 }),
+      svgNode('line', { class: 'arm', x1: 8, y1: 36, x2: 26, y2: 22 }),
+    );
+    drawing.append(group);
+    const handX = x + 26 * scale;
+    const handY = 96 + 22 * scale;
+    const ball = svgNode('circle', { class: 'ball', cx: handX, cy: handY, r: 7 * scale });
+    ball.style.setProperty('--tx', (aimX - handX) + 'px');
+    ball.style.setProperty('--ty', (aimY - handY) + 'px');
+    drawing.append(ball);
+  });
+  const imposter = svgNode('g', { class: 'figure imposter', transform: 'translate(304 92)' });
+  imposter.append(
+    svgNode('polygon', { class: 'hat', points: '-16,18 0,-6 16,18' }),
+    svgNode('circle', { class: 'head', cx: 0, cy: 24, r: 15 }),
+    svgNode('rect', { class: 'body', x: -16, y: 36, width: 32, height: 42, rx: 10 }),
   );
+  drawing.append(imposter, drift);
+  scene.append(drawing);
+  return scene;
+}
+
+function renderGuess() {
+  const imposterName = nameOf(state.imposterId);
+  return screen('guess-screen',
+    h('p', { class: 'brand' }, t('brand')),
+    snowScene('ready'),
+    h('h1', { class: 'headline' }, t('guessTitle')),
+    h('p', { class: 'reveal-who' }, t('revealWho'), h('strong', { translate: 'no' }, imposterName), '.'),
+    h('p', { class: 'note' }, t('guessNote', { name: imposterName })),
+    h('p', { class: 'note' }, t('guessPrompt')),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', type: 'button', onClick: act(() => finishGuess(true)) }, t('guessYes')),
+      h('button', { class: 'btn ghost', type: 'button', onClick: act(() => finishGuess(false)) }, t('guessNo')),
+    ),
+  );
+}
+
+function renderResult() {
+  const outcome = currentOutcome();
+  const sceneMode = outcome.guessed === true ? 'fall' : outcome.guessed === false ? 'throw' : '';
   const ballots = outcome.usedTiebreak ? state.tieBallots : state.ballots;
   const maxVotes = outcome.counts.reduce((max, row) => Math.max(max, row.votes), 0) || 1;
   const rows = outcome.counts.slice().sort((left, right) => right.votes - left.votes || seatOf(left.id) - seatOf(right.id));
   const imposterName = nameOf(state.imposterId);
   return screen(outcome.imposterWon ? 'result-screen escaped' : 'result-screen caught',
     h('p', { class: 'brand' }, t('brand')),
+    sceneMode ? snowScene(sceneMode) : null,
     h('h1', { class: outcome.imposterWon ? 'headline escaped' : 'headline caught' },
       outcome.imposterWon ? t('imposterWins') : t('playersWin')),
     h('p', { class: 'note' }, resultDetail(outcome)),
@@ -1357,9 +1752,11 @@ function view() {
     case 'tally':
     case 'tally-tie':
       return renderCount();
+    case 'guess': return renderGuess();
     case 'result': return renderResult();
     case 'board': return renderBoard();
     case 'feedback': return renderFeedback();
+    case 'word-set': return renderWordSet();
     default:
       clearSecret();
       save();

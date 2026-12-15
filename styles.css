@@ -270,6 +270,12 @@ button { cursor: pointer; }
 
 .feedback-block .feedback-field { min-height: 5.5rem; }
 
+.feedback-block .feedback-field.is-short {
+  min-height: 3rem;
+  height: 3rem;
+  resize: none;
+}
+
 .feedback-screen .fields {
   display: flex;
   flex-direction: column;
@@ -632,6 +638,48 @@ button { cursor: pointer; }
   min-height: 2.8rem;
 }
 
+.packs > .btn.text { width: 100%; }
+
+.hint-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.hint-line {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.hint-line .spacer { width: 2.5rem; }
+
+.hint-block .btn.text {
+  width: auto;
+  min-height: 2.4rem;
+  justify-self: start;
+}
+
+.pair-field {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--raised);
+  color: var(--ink);
+  padding: 0.7rem 0.8rem;
+  font: inherit;
+}
+
+.word-set-screen .pairs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
 .btn.choice {
   border-color: var(--line);
   background: var(--raised);
@@ -641,6 +689,91 @@ button { cursor: pointer; }
   border-color: transparent;
   background: var(--accent);
   color: var(--accent-ink);
+}
+
+.snow-scene {
+  width: 100%;
+  border-radius: 1.2rem;
+  overflow: hidden;
+}
+
+.snow-scene svg { display: block; width: 100%; height: auto; }
+
+.snow-scene .sky { fill: #1b2836; }
+
+.snow-scene .ground { fill: #243244; }
+
+.snow-scene .beam { fill: #4a4036; }
+
+.snow-scene .roof-snow,
+.snow-scene .flake,
+.snow-scene .drift,
+.snow-scene .ball { fill: #f7fbff; }
+
+.snow-scene .head { fill: #f3ead7; }
+
+.snow-scene .tone-1 { fill: #e4d3b8; }
+
+.snow-scene .tone-2 { fill: #f7f1e6; }
+
+.snow-scene .body { fill: #c4b49a; }
+
+.snow-scene .arm {
+  stroke: #c4b49a;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.snow-scene .imposter .hat,
+.snow-scene .imposter .body { fill: var(--stamp); }
+
+.snow-scene .drift { opacity: 0; }
+
+.snow-scene.is-ready .roof-snow {
+  animation: snow-threaten 1.5s ease-in-out infinite;
+}
+
+.snow-scene.is-fall .roof-snow {
+  animation: snow-dump 1s cubic-bezier(0.15, 0.8, 0.3, 1) forwards;
+}
+
+.snow-scene.is-fall .drift {
+  animation: snow-cover 1s ease forwards;
+}
+
+.snow-scene.is-throw .ball {
+  animation: snow-throw 0.8s ease-in forwards;
+}
+
+@keyframes snow-threaten {
+  0%,
+  100% { transform: translateY(0); }
+  50% { transform: translateY(4px); }
+}
+
+@keyframes snow-dump {
+  to { transform: translateY(96px); }
+}
+
+@keyframes snow-cover {
+  to { opacity: 0.94; }
+}
+
+@keyframes snow-throw {
+  to { transform: translate(var(--tx), var(--ty)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snow-scene.is-ready .roof-snow,
+  .snow-scene.is-fall .roof-snow,
+  .snow-scene.is-fall .drift,
+  .snow-scene.is-throw .ball { animation: none; }
+
+  .snow-scene.is-fall .roof-snow { transform: translateY(96px); }
+
+  .snow-scene.is-fall .drift { opacity: 0.94; }
+
+  .snow-scene.is-throw .ball { transform: translate(var(--tx), var(--ty)); }
 }
 
 .noscript {
