@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const source = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
 // Run the phone and Apps Script against the same in-memory spreadsheet. No network.
-function game() {
+function game(resetPassword, clock = Date) {
   const sheets = new Map();
   function insertSheet(name, rows = []) {
     const sheet = {
@@ -16,6 +16,15 @@ function game() {
       getLastRow: () => rows.length,
       getDataRange: () => ({ getValues: () => rows }),
       appendRow: (row) => rows.push(row),
+      getRangeList: cells => ({
+        setValue(value) {
+          assert.ok(locked);
+          for (const cell of cells) {
+            assert.match(cell, /^G\d+$/);
+            rows[Number(cell.slice(1)) - 1][6] = value;
+          }
+        },
+      }),
       getRange: (r, c, height, width) => ({
         getValues: () => rows.slice(r - 1, r - 1 + height).map(row => row.slice(c - 1, c - 1 + width)),
         setValues(grid) {
@@ -40,6 +49,10 @@ function game() {
   const book = { insertSheet, getSheets: () => [...sheets.values()], getSheetByName: name => sheets.get(name) };
   let locked = false;
   const server = {
+    Date: clock,
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: key => key === 'PACK_RESET_PASSWORD' ? resetPassword : null,
+    }) },
     SpreadsheetApp: { getActive: () => book, flush: () => assert.ok(locked) },
     LockService: { getScriptLock: () => ({
       waitLock() { assert.equal(locked, false); locked = true; },
@@ -59,8 +72,56 @@ function game() {
     },
   };
   vm.runInNewContext(source('sheet.js'), phone);
-  return phone.window.ImposterSheet;
+  return {
+    ...phone.window.ImposterSheet,
+    rawWords: () => server.doGet({ parameter: { what: 'words' } }),
+  };
 }
+
+test('scheduled competition hides words and rejects scores until the exact server opening time', async () => {
+  const opensAt = '2026-12-24T18:00:00+02:00';
+  let now = Date.parse(opensAt) - 60000;
+  const api = game(null, class extends Date { static now() { return now; } });
+  await api.readWords();
+  const pack = {
+    name: 'Jouluaatto', creator: 'Test', competition: true, opensAt,
+    pairs: Array.from({ length: 5 }, (_, n) => ({ hint: 'Secret hint ' + n, words: ['Secret word ' + n] })),
+  };
+  for (const time of ['invalid', new Date(now).toISOString(), new Date(now - 1).toISOString()]) {
+    assert.equal((await api.sendWordPack({ ...pack, opensAt: time })).error, 'invalidOpening');
+  }
+  const { id: packId } = await api.sendWordPack(pack);
+  const getPack = async () => (await api.readWords()).find(p => p.id === packId);
+  const locked = await getPack();
+  assert.equal(locked.label, 'Jouluaatto');
+  assert.equal(locked.opensAt, Date.parse(opensAt));
+  assert.equal(locked.opensIn, 60000);
+  assert.equal(locked.categories.length, 0);
+  assert.doesNotMatch(api.rawWords(), /Secret/);
+
+  const round = { id: 'test', packId, at: opensAt, scores: [{ name: 'A', points: 2 }] };
+  now = Date.parse(opensAt) - 1;
+  assert.equal((await api.send(round)).error, 'packLocked');
+  assert.equal((await api.read()).players.a, undefined);
+  now++;
+  const open = await getPack();
+  assert.equal(open.opensAt, undefined);
+  assert.equal(open.categories[0].words[0], 'Secret word 0');
+  assert.equal((await api.send(round)).skipped.length, 0);
+  assert.equal((await api.read()).packBoards[packId].players[0].points, 2);
+});
+
+test('a deployment without scheduling support cannot publish a timed competition early', async () => {
+  const phone = { window: {}, fetch: async (url, opts) => {
+    assert.equal(opts, undefined);
+    return { json: () => ({ packs: [], packScoring: true }) };
+  } };
+  vm.runInNewContext(source('sheet.js'), phone);
+  const api = phone.window.ImposterSheet;
+  await api.readWords();
+  const result = await api.sendWordPack({ competition: true, opensAt: '2030-12-24T16:00:00Z' });
+  assert.equal(result.error, 'updateScoreScript');
+});
 
 test('only the first score per name enters a competition; all rounds count overall', async () => {
   const api = game();
@@ -85,8 +146,49 @@ test('only the first score per name enters a competition; all rounds count overa
   assert.equal(players.find(p => p.name === 'C').groupSize, 3);
   assert.equal(board.players.olli.points, 5);
   assert.equal(board.history.length, 3);
-  await api.send({ clear: true });
-  assert.equal(Object.keys((await api.read()).packBoards).length, 0);
+  assert.equal((await api.send({ clear: true })).ok, false);
+  assert.deepEqual(await api.read(), board);
+});
+
+test('pack reset requires a configured password and a specific pack', async () => {
+  for (const password of [null, '', 'test-password']) {
+    const api = game(password);
+    const packId = 'words_Winter';
+    await api.send({ id: 'winter', packId, scores: [{ name: 'A', points: 1 }] });
+    const before = await api.read();
+    for (const payload of [{ packId }, { packId, password: 'wrong' }, { password }, { packId: '', password }]) {
+      assert.equal((await api.send({ resetPack: true, ...payload })).ok, false);
+    }
+    assert.deepEqual(await api.read(), before);
+  }
+});
+
+test('reset only affects one pack and allows a new first competition score', async () => {
+  const password = 'test-password';
+  const api = game(password);
+  await api.readWords();
+  const { id: packId } = await api.sendWordPack({
+    name: 'Joulu', creator: 'Test', competition: true,
+    pairs: Array.from({ length: 5 }, (_, n) => ({ hint: 'Hint ' + n, words: ['Word ' + n] })),
+  });
+  const round = { id: 'first', packId, scores: [{ name: 'A', points: 1 }] };
+  await api.send(round);
+  await api.send({ ...round, id: 'other', packId: 'words_Winter' });
+  await api.send({ ...round, id: 'repeat' });
+  const before = await api.read();
+  assert.equal(before.canResetPack, true);
+  assert.ok((await api.send({ resetPack: true, packId, password })).ok);
+  const after = await api.read();
+  assert.deepEqual(after.players, before.players);
+  assert.deepEqual(after.history, before.history);
+  assert.deepEqual(after.packBoards.words_Winter, before.packBoards.words_Winter);
+  assert.equal(after.packBoards[packId], undefined);
+  assert.ok((await api.send(round)).duplicate);
+  const fresh = await api.send({ id: 'new', packId, scores: [{ name: 'A', points: 2 }] });
+  assert.equal(fresh.skipped.length, 0);
+  assert.equal((await api.read()).packBoards[packId].players[0].points, 2);
+  assert.ok((await api.send({ resetPack: true, packId: 'words_Winter', password })).ok);
+  assert.equal((await api.read()).packBoards.words_Winter, undefined);
 });
 
 test('a legacy pack adds all rounds independently of the 30-round history limit', async () => {

@@ -33,19 +33,25 @@ function doGet(e) {
 }
 
 // Tabs named words_yleinen, words_maantiede, and so on.
-// Row 1 is info: A1 is the creation time, B1 the creator, C1 the scoring mode.
+// Row 1: A1 creation time, B1 creator, C1 scoring mode, D1 optional competition opening time.
 // From row 2, column A is the hint and the following columns are the words.
 // A pack that still has the creator in A2, with no words on that row, is read from row 3.
 // An older tab that starts with a hint, or with a hint/vihje header, still reads as before.
 function readWords_() {
   var sheets = SpreadsheetApp.getActive().getSheets();
   var packs = [];
+  var now = Date.now();
   for (var s = 0; s < sheets.length; s++) {
     var name = String(sheets[s].getName() || '');
     if (name.indexOf('words_') !== 0) continue;
     var label = name.substring('words_'.length).replace(/_/g, ' ').trim();
     if (!label) label = name;
     var values = sheets[s].getDataRange().getValues();
+    var opensAt = openingTime_(values[0]);
+    if (opensAt > now) {
+      packs.push({ id: name, label: label, competition: true, opensAt: opensAt, categories: [] });
+      continue;
+    }
     var categories = [];
     var start = wordStart_(values);
     for (var r = start; r < values.length; r++) {
@@ -58,7 +64,7 @@ function readWords_() {
       packs.push({ id: name, label: label, competition: isCompetition_(values[0]), categories: categories });
     }
   }
-  return { packs: packs, packScoring: true };
+  return { packs: packs, packScoring: true, packScheduling: true, serverTime: now };
 }
 
 function rowWords_(row) {
@@ -79,6 +85,11 @@ function isCompetition_(info) {
   return isCreatedAt_(info[0]) && info[2] === 'competition';
 }
 
+function openingTime_(info) {
+  if (!info || !isCompetition_(info) || !info[3]) return 0;
+  return new Date(info[3]).getTime();
+}
+
 function wordStart_(values) {
   if (!values.length) return 0;
   var head = String(values[0][0] || '').trim().toLowerCase();
@@ -96,6 +107,7 @@ function wordStart_(values) {
 function doPost(e) {
   try {
     var body = JSON.parse(e.postData.contents);
+    if (body.resetPack === true) return json_(resetPackScores_(body));
     if (body.wordPack) return json_(writeWordPack_(body));
     if (body.feedback) return json_(writeFeedback_(body));
     return json_(writeScores_(body));
@@ -110,6 +122,36 @@ function playerKey_(name) {
   return String(name || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+function resetPackScores_(body) {
+  var packId = body.packId;
+  if (typeof packId !== 'string' || (packId !== 'builtin' && !/^words_.+/.test(packId))) {
+    return { ok: false };
+  }
+  var password = PropertiesService.getScriptProperties().getProperty('PACK_RESET_PASSWORD');
+  if (!password) return { ok: false, error: 'resetNotConfigured' };
+  if (body.password !== password) return { ok: false, error: 'wrongPassword' };
+
+  // Keep the rounds in overall scores and history. Use the score write lock so
+  // a new competition entry cannot race the reset of the previous entries.
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var sheet = sheet_();
+    var values = sheet.getDataRange().getValues();
+    var cells = [];
+    for (var i = 1; i < values.length; i++) {
+      if (values[i][5] === packId && values[i][6] !== 'reset') cells.push('G' + (i + 1));
+    }
+    if (cells.length) {
+      sheet.getRangeList(cells).setValue('reset');
+      SpreadsheetApp.flush();
+    }
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 // Reserve the first competition score for each name across all phones, including a zero.
 // Store the decision with the round so sorting the sheet cannot change it.
 function writeScores_(body) {
@@ -117,13 +159,6 @@ function writeScores_(body) {
   lock.waitLock(10000);
   try {
     var sheet = sheet_();
-    if (body.clear) {
-      if (sheet.getLastRow() > 1) {
-        sheet.getRange(2, 1, sheet.getLastRow() - 1, SCORE_HEADERS.length).clearContent();
-      }
-      SpreadsheetApp.flush();
-      return { ok: true };
-    }
     var id = String(body.id || '');
     var scores = Array.isArray(body.scores) ? body.scores : [];
     if (!id || !scores.length) return { ok: false };
@@ -146,7 +181,9 @@ function writeScores_(body) {
     if (packId && packId !== 'builtin') {
       var pack = SpreadsheetApp.getActive().getSheetByName(packId);
       if (!pack || pack.getName() !== packId) return { ok: false };
-      competition = isCompetition_(pack.getRange(1, 1, 1, 3).getValues()[0]);
+      var info = pack.getRange(1, 1, 1, 4).getValues()[0];
+      if (openingTime_(info) > Date.now()) return { ok: false, error: 'packLocked' };
+      competition = isCompetition_(info);
     }
     var result = body.imposterWon ? 'away' : 'caught';
     var at = body.at || new Date().toISOString();
@@ -246,10 +283,16 @@ function padRow_(row, width) {
 function writeWordPack_(body) {
   var title = wordSheetTitle_(body && body.name);
   var creator = clipText_(body && body.creator, 40);
+  var opensAt = '';
+  if (body.competition === true && body.opensAt) {
+    var opening = new Date(body.opensAt);
+    if (!(opening.getTime() > Date.now())) return { ok: false, error: 'invalidOpening' };
+    opensAt = opening.toISOString();
+  }
   var pairs = Array.isArray(body && body.pairs) ? body.pairs : [];
   var rows = [];
   var seen = {};
-  var width = 3;
+  var width = 4;
   for (var i = 0; i < pairs.length && rows.length < 40; i++) {
     var hint = clipText_(pairs[i] && pairs[i].hint, 40);
     var list = pairs[i] && pairs[i].words;
@@ -278,7 +321,7 @@ function writeWordPack_(body) {
   if (findSheet_(title)) return { ok: false, error: 'packExists' };
   var sheet = ss.insertSheet(title);
   var mode = body.competition === true ? 'competition' : 'regular';
-  var grid = [padRow_([new Date().toISOString(), creator, mode], width)];
+  var grid = [padRow_([new Date().toISOString(), creator, mode, opensAt], width)];
   for (var r = 0; r < rows.length; r++) grid.push(padRow_(rows[r], width));
   sheet.getRange(1, 1, grid.length, width).setValues(grid);
   return { ok: true, id: title };
@@ -346,7 +389,7 @@ function readBoard_() {
     addPoints_(players, name, points);
     var packId = values[i][5];
     var entry = values[i][6];
-    if (!packId || entry === 'repeat') continue;
+    if (!packId || entry === 'repeat' || entry === 'reset') continue;
     if (!packBoards[packId]) {
       packBoards[packId] = { competition: entry === 'competition', players: Object.create(null) };
     }
@@ -364,6 +407,7 @@ function readBoard_() {
   return {
     players: players,
     packBoards: packBoards,
+    canResetPack: true,
     history: order.map(function (roundId) { return rounds[roundId]; }).reverse().slice(0, 30),
   };
 }

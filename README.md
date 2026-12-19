@@ -36,12 +36,12 @@ Tulosruutu näyttää kierroksen ja tämän pelikerran pisteet. **Tulostaulu** n
 - **Tavallinen sanapaketti:** pelaajan kaikki kyseisellä paketilla saamat pisteet lasketaan yhteen.
 - **Kilpailupaketti:** vain ensimmäinen kyseiselle paketille tallennettu tulos per nimi lasketaan, myös nolla. Uusinta ei korvaa aiempaa tulosta. Tasapisteillä jaetaan sama sija.
 
-**Tyhjennä kaikki tulostaulut** poistaa vahvistuksen jälkeen yhteisen historian ja kaikkien pakettien tulokset kaikilta pelaajilta.
+Valitse sanapaketti tulostaululla ja napauta **Tyhjennä paketin tulostaulu**. Vahvista tyhjennys salasanalla. Kokonaispisteet, pelihistoria, muut tulostaulut ja paketin sanat säilyvät. Kilpailupaketissa jokaisen nimen seuraava tulos lasketaan taas ensimmäiseksi.
 
 ## Oma sanapaketti ja joulukisa
 
 1. Napauta sanapakettien vieressä olevaa **+**-painiketta. Anna paketille nimi, esimerkiksi *Joulu 2026*, ja kirjoita tekijän nimi.
-2. Valitse **Kilpailupaketti**, jos haluat verrata eri porukoiden ensimmäisiä tuloksia. Oletuksena paketti on tavallinen.
+2. Valitse **Kilpailupaketti**, jos haluat verrata eri porukoiden ensimmäisiä tuloksia. Voit asettaa **avausajan** puhelimesi paikallisajassa. Tyhjä kenttä avaa kilpailun heti. Ajastetun paketin painike näyttää avausajan kunkin pelaajan paikallisajassa. Paketti avautuu kaikille samana hetkenä, ja sitä ennen peli ei saa sanoja eikä hyväksy pisteitä.
 3. Lisää vähintään viisi vihjettä ja jokaiselle 1–5 sanaa. Esimerkiksi vihjeelle *Joulupöytä* sopivat *laatikko*, *rosolli* ja *kinkku*. Tallenna paketti.
 4. Pyydä kaikkia porukoita avaamaan sama paketti. Käyttäkää eri nimimerkkejä myös eri porukoissa: `Olli` ja `olli` ovat sama pelaaja. Nimiä ei vahvisteta kirjautumalla.
 5. Avaa **Tulostaulu** ja valitse kisapaketti. Näet myös kunkin pelaajan ryhmäkoon. Pisteet lasketaan samoin kuin tavallisessa pelissä. Vertailu on helpointa, jos ryhmissä on yhtä monta tavallista pelaajaa Imposteria kohti.
@@ -60,6 +60,8 @@ GitHub Pages ei päivitä taulukon skriptiä. Kopioi `imposter_scores.gs` tauluk
 
 Päivityksissä valitse **Deploy → Manage deployments → kynä → New version → Deploy**. Näin osoite pysyy samana. Julkaise uusi skripti ennen kilpailupaketin luomista.
 
-- `words_`-välilehden ensimmäisellä rivillä ovat luontiaika (A1), tekijä (B1) ja pisteytystapa (C1: `regular` tai `competition`). Vihjeet alkavat solusta A2, sanat solusta B2 oikealle. Vanhat paketit ilman pisteytystapaa ovat tavallisia.
-- `scores` on kaikkien tulostaulujen yhteinen lähde. Skripti lisää vanhojen viiden sarakkeen perään paketin tunnisteen (`packId`) ja tulostyypin (`packEntry`). `regular` lasketaan paketin yhteispisteisiin, `competition` kilpailuun ja `repeat` vain kokonaispisteisiin. Vanhat tulokset ilman pakettitietoa säilyvät kokonaispisteissä. Paketin tunniste on välilehden nimi, joten älä nimeä kilpailun välilehteä uudelleen kesken kilpailun.
+Lisää tyhjennyssalasana Apps Scriptin kohdassa **Project Settings → Script Properties → Add script property**. Aseta nimeksi `PACK_RESET_PASSWORD` ja arvoksi haluamasi salasana. Tallenna asetus. Ilman salasanaa tyhjennys on estetty. Älä kirjoita salasanaa pelin tiedostoihin.
+
+- `words_`-välilehden ensimmäisellä rivillä ovat luontiaika (A1), tekijä (B1), pisteytystapa (C1: `regular` tai `competition`) ja kilpailun valinnainen avausaika (D1, ISO 8601 UTC-ajassa). Vihjeet alkavat solusta A2, sanat solusta B2 oikealle. Vanhat paketit ilman pisteytystapaa ovat tavallisia.
+- `scores` on kaikkien tulostaulujen yhteinen lähde. Skripti lisää vanhojen viiden sarakkeen perään paketin tunnisteen (`packId`) ja tulostyypin (`packEntry`). `regular` lasketaan paketin yhteispisteisiin ja `competition` kilpailuun. Uusinnat (`repeat`) ja tyhjennetyn tulostaulun aiemmat tulokset (`reset`) lasketaan vain kokonaispisteisiin. Vanhat tulokset ilman pakettitietoa säilyvät kokonaispisteissä. Paketin tunniste on välilehden nimi, joten älä nimeä kilpailun välilehteä uudelleen kesken kilpailun.
 - `feedback` sisältää palautteet ja `improvement` kehitysideat lähettäjän nimineen.

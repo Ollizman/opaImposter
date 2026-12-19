@@ -6,6 +6,7 @@
 (function (root) {
   var BOARD_KEY = 'opa-imposter-board';
   var packScoring = false;
+  var packScheduling = false;
   var SHEET_URL = 'https://script.google.com/macros/s/AKfycbzV9LNb8e1xu_MRsmT6UptUILInpxa05NTSB83K3MQDNjFJt__yEaszFe1QGN-ULC0G/exec';
 
   function roundTenths(value) {
@@ -53,14 +54,6 @@
     }
   }
 
-  function clearLocal() {
-    try {
-      localStorage.removeItem(BOARD_KEY);
-    } catch (err) {
-      // Leave the saved board in place if the browser blocks removal.
-    }
-  }
-
   function rememberLocal(round) {
     var board = loadLocal();
     if (board.history.some(function (item) { return item.id === round.id; })) return;
@@ -85,6 +78,7 @@
   function normalize(data) {
     var board = emptyBoard();
     if (!data || typeof data !== 'object') return board;
+    board.canResetPack = data.canResetPack === true;
     if (data.players && typeof data.players === 'object') {
       Object.keys(data.players).forEach(function (key) {
         var item = data.players[key];
@@ -134,8 +128,8 @@
   }
 
   function sendWordPack(pack) {
-    // An older deployment would silently save a competition as a regular pack.
-    if (pack && pack.competition && !packScoring) {
+    // Older deployments would silently drop the competition mode or opening time.
+    if (pack && pack.competition && (!packScoring || (pack.opensAt && !packScheduling))) {
       return Promise.resolve({ ok: false, error: 'updateScoreScript' });
     }
     return send({
@@ -143,6 +137,7 @@
       name: pack && pack.name,
       creator: pack && pack.creator,
       competition: pack && pack.competition === true,
+      opensAt: pack && pack.competition ? pack.opensAt : undefined,
       pairs: pack && pack.pairs,
     });
   }
@@ -169,11 +164,19 @@
 
   function cleanPacks(data) {
     packScoring = Boolean(data && data.packScoring);
+    packScheduling = Boolean(data && data.packScheduling);
     var packs = [];
     var list = data && data.packs;
     if (!Array.isArray(list)) return packs;
     list.forEach(function (item) {
       if (!item || typeof item.id !== 'string' || typeof item.label !== 'string') return;
+      if (item.competition && Number.isFinite(item.opensAt)) {
+        packs.push({
+          id: item.id, label: item.label, competition: true, categories: [],
+          opensAt: item.opensAt, opensIn: item.opensAt - data.serverTime,
+        });
+        return;
+      }
       if (!Array.isArray(item.categories)) return;
       var categories = [];
       item.categories.forEach(function (group) {
@@ -200,7 +203,6 @@
   root.ImposterSheet = {
     url: url,
     loadLocal: loadLocal,
-    clearLocal: clearLocal,
     rememberLocal: rememberLocal,
     send: send,
     sendFeedback: sendFeedback,
