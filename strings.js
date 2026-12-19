@@ -7,6 +7,7 @@ var STRINGS = {
   fi: {
     brand: 'Imposter',
     lede: 'Yksi sana. Yksi ei tiedä sitä.',
+    rulesToggle: 'Säännöt',
     rule1: 'Lisää kaikki istumajärjestyksessä.',
     rule2: 'Kierrätä puhelinta. Jokainen katsoo vain oman korttinsa.',
     rule3: 'Yksi on Imposter ja näkee vihjeen sanan sijaan.',
@@ -148,6 +149,7 @@ var STRINGS = {
   en: {
     brand: 'Imposter',
     lede: 'One word. One person out of the loop.',
+    rulesToggle: 'Rules',
     rule1: 'Add everyone in the order they are sitting.',
     rule2: 'Pass the phone. Each person looks only at their own card.',
     rule3: 'One person is the imposter and sees a hint instead of the word.',

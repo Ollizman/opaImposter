@@ -30,8 +30,9 @@ function doGet(e) {
 }
 
 // Tabs named words_yleinen, words_maantiede, and so on.
-// A1 is the creation time. A2 is the creator. Those two rows have no words beside them.
-// After that, column A is the hint and the following columns are the words.
+// Row 1 is info: A1 is the creation time and B1 is the creator.
+// From row 2, column A is the hint and the following columns are the words.
+// A pack that still has the creator in A2, with no words on that row, is read from row 3.
 // An older tab that starts with a hint, or with a hint/vihje header, still reads as before.
 function readWords_() {
   var sheets = SpreadsheetApp.getActive().getSheets();
@@ -64,10 +65,19 @@ function rowWords_(row) {
   return words;
 }
 
+function isCreatedAt_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) return true;
+  return /^\d{4}-\d{2}-\d{2}(?:[T ]|$)/.test(String(value || '').trim());
+}
+
 function wordStart_(values) {
   if (!values.length) return 0;
   var head = String(values[0][0] || '').trim().toLowerCase();
   if (head === 'hint' || head === 'vihje') return 1;
+  if (isCreatedAt_(values[0][0])) {
+    if (values.length > 1 && !rowWords_(values[1]).length) return 2;
+    return 1;
+  }
   var start = 0;
   if (!rowWords_(values[0]).length) start = 1;
   if (start === 1 && values.length > 1 && !rowWords_(values[1]).length) start = 2;
@@ -210,7 +220,7 @@ function writeWordPack_(body) {
   if (!ss) return { ok: false, error: 'words' };
   if (findSheet_(title)) return { ok: false, error: 'packExists' };
   var sheet = ss.insertSheet(title);
-  var grid = [padRow_([new Date().toISOString(), ''], width), padRow_([creator, ''], width)];
+  var grid = [padRow_([new Date().toISOString(), creator], width)];
   for (var r = 0; r < rows.length; r++) grid.push(padRow_(rows[r], width));
   sheet.getRange(1, 1, grid.length, width).setValues(grid);
   return { ok: true, id: title };

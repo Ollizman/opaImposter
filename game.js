@@ -4,6 +4,7 @@ const ImposterLogic = window.ImposterLogic;
 const ImposterSheet = window.ImposterSheet;
 const STORAGE_KEY = 'opa-imposter-v2';
 const USED_WORDS_KEY = 'opa-imposter-used-words';
+const RULES_SEEN_KEY = 'opa-imposter-rules-seen';
 const MAX_PLAYERS = 10;
 const MIN_PAIRS = 5;
 const MAX_PAIRS = 40;
@@ -25,6 +26,7 @@ function t(key, values) {
 }
 
 let state = blank();
+let rulesOpen = !rulesSeen();
 let acting = false;
 let paintedPhase = null;
 let boardRequest = 0;
@@ -793,6 +795,45 @@ function resultDetail(outcome) {
   return t('voteCaught');
 }
 
+function rulesSeen() {
+  try {
+    return localStorage.getItem(RULES_SEEN_KEY) === '1';
+  } catch (err) {
+    return false;
+  }
+}
+
+function markRulesSeen() {
+  try {
+    localStorage.setItem(RULES_SEEN_KEY, '1');
+  } catch (err) {
+    // The rules still show if the phone cannot store the flag.
+  }
+}
+
+function toggleRules() {
+  rulesOpen = !rulesOpen;
+  render();
+}
+
+function renderRulesToggle() {
+  if (rulesOpen) markRulesSeen();
+  return h('div', { class: 'rules-wrap' },
+    h('button', {
+      class: 'rules-toggle',
+      type: 'button',
+      'aria-expanded': rulesOpen ? 'true' : 'false',
+      onClick: act(toggleRules),
+    }, t('rulesToggle'), h('span', { class: 'arrow', 'aria-hidden': 'true' }, rulesOpen ? '↑' : '↓')),
+    rulesOpen
+      ? h('div', { class: 'rules' }, RULES.map((rule, index) => h('p', { class: 'rule' },
+        h('span', { class: 'n', 'aria-hidden': 'true' }, String(index + 1)),
+        h('span', null, t(rule)),
+      )))
+      : null,
+  );
+}
+
 function renderSetup() {
   ensureWords();
   const input = h('input', {
@@ -858,10 +899,7 @@ function renderSetup() {
   return screen('setup-screen',
     h('h1', { class: 'title' }, t('brand')),
     h('p', { class: 'lede' }, t('lede')),
-    h('div', { class: 'rules' }, RULES.map((rule, index) => h('p', { class: 'rule' },
-      h('span', { class: 'n', 'aria-hidden': 'true' }, String(index + 1)),
-      h('span', null, t(rule)),
-    ))),
+    renderRulesToggle(),
     renderPackPicker(),
     state.players.length
       ? h('div', { class: 'roster', role: 'list', 'aria-label': t('playersLabel') }, roster)
@@ -1331,15 +1369,20 @@ function renderPackPicker() {
   return h('div', { class: 'packs' },
     h('p', { class: 'eyebrow' }, t('words')),
     state.wordsStatus ? h('p', { class: 'note' }, t(state.wordsStatus)) : null,
-    packs.length
-      ? h('div', { class: 'pack-list' }, packs.map((pack) => h('button', {
+    h('div', { class: 'pack-list' },
+      packs.map((pack) => h('button', {
         type: 'button',
         class: pack.id === selected ? 'btn choice selected' : 'btn choice',
         'aria-pressed': pack.id === selected ? 'true' : 'false',
         onClick: act(() => choosePack(pack.id)),
-      }, pack.label)))
-      : null,
-    h('button', { class: 'btn text', type: 'button', onClick: act(openWordSet) }, t('newSet')),
+      }, pack.label)),
+      h('button', {
+        type: 'button',
+        class: 'btn choice pack-add',
+        'aria-label': t('newSet'),
+        onClick: act(openWordSet),
+      }, '+'),
+    ),
   );
 }
 

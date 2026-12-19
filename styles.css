@@ -140,6 +140,28 @@ button { cursor: pointer; }
 
 .lede { font-size: 1.15rem; }
 
+.rules-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.rules-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  align-self: flex-start;
+  margin: 0;
+  padding: 0.1rem 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+}
+
+.rules-toggle .arrow { font-size: 0.85rem; }
+
 .status { min-height: 1.4em; }
 
 .status.alert { color: var(--alert); }
@@ -638,7 +660,12 @@ button { cursor: pointer; }
   min-height: 2.8rem;
 }
 
-.packs > .btn.text { width: 100%; }
+.pack-list .pack-add {
+  min-width: 2.8rem;
+  padding: 0 0.75rem;
+  font-size: 1.35rem;
+  line-height: 1;
+}
 
 .hint-block {
   display: flex;
