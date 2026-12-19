@@ -7,9 +7,8 @@
 })(globalThis, function () {
   'use strict';
 
-  // Most votes names the suspect. Players win only when that person is the
-  // imposter. A tie that includes the imposter is voted again. Any other tie,
-  // or a second tie, means the imposter gets away.
+  // Each vote must catch one imposter. A tie involving an imposter gets
+  // one runoff. A miss or another tie lets the imposter team escape.
 
   function randomInt(n) {
     if (!Number.isInteger(n) || n <= 0 || n > 0xffffffff) {
@@ -157,61 +156,80 @@
     return { kind: 'tie', tiedIds: leaders.slice(), counts: listed, sum: sum };
   }
 
-  function settleCounts(playerIds, counts, tiebreakIds, tieCounts, imposterId) {
-    const first = judgeCounts(playerIds, counts);
-    if (first.sum !== playerIds.length) throw new Error('Vote is incomplete');
-    if (first.kind === 'decided') {
-      return {
-        usedTiebreak: false,
-        reason: 'vote',
-        imposterWon: first.winnerId !== imposterId,
-        counts: first.counts,
-      };
+  function imposterLimits(n) {
+    return { min: 1, max: n >= 8 ? 3 : n >= 5 ? 2 : 1, defaultCount: n >= 8 ? 2 : 1 };
+  }
+
+  // Replay the ordered votes so the current voter, runoff and exclusions are
+  // identical during play, after undo and when restoring a saved round.
+  function resolveVotes(ids, imposters, ballots, guess = '') {
+    if (ids.length < 3 || !imposters.length || imposters.length > imposterLimits(ids.length).max ||
+        new Set(imposters).size !== imposters.length || !imposters.every(id => ids.includes(id))) {
+      throw new Error('Invalid imposters');
     }
-    if (!first.tiedIds.includes(imposterId)) {
-      return {
-        usedTiebreak: false,
-        reason: 'miss',
-        imposterWon: true,
-        counts: first.counts,
-      };
+    const caught = [];
+    const decisions = [];
+    let offset = 0;
+    let reason = 'vote';
+    while (caught.length < imposters.length) {
+      const voters = ids.filter(id => !caught.includes(id));
+      let candidates = voters;
+      let runoff = false;
+      while (true) {
+        const choices = ballots.slice(offset, offset + voters.length);
+        if (choices.some(id => !candidates.includes(id))) throw new Error('Invalid vote');
+        const counts = candidates.map(id => choices.filter(target => target === id).length);
+        if (choices.length < voters.length) {
+          if (guess) throw new Error('Premature guess');
+          return { phase: runoff ? 'tally-tie' : 'tally', voters, candidates, choices, counts, caught };
+        }
+        offset += voters.length;
+        const vote = judgeCounts(candidates, counts);
+        if (!runoff && vote.kind === 'tie' && vote.tiedIds.some(id => imposters.includes(id))) {
+          candidates = vote.tiedIds;
+          runoff = true;
+          continue;
+        }
+        decisions.push({ voters, choices, counts: vote.counts, runoff });
+        if (vote.kind === 'tie') reason = runoff ? 'tie' : 'miss';
+        if (imposters.includes(vote.winnerId)) caught.push(vote.winnerId);
+        break;
+      }
+      if (caught.length < decisions.length) break;
     }
-    if (!sameSet(first.tiedIds, tiebreakIds || [])) {
-      throw new Error('Tiebreak does not match');
-    }
-    const second = judgeCounts(tiebreakIds, tieCounts || []);
-    if (second.sum !== playerIds.length) throw new Error('Vote is incomplete');
-    if (second.kind === 'tie') {
-      return {
-        usedTiebreak: true,
-        reason: 'tie',
-        imposterWon: true,
-        counts: second.counts,
-      };
-    }
+    if (offset !== ballots.length) throw new Error('Extra votes');
+    const escaped = caught.length < imposters.length;
+    if (guess && (escaped || !['yes', 'no'].includes(guess))) throw new Error('Invalid guess');
+    if (!escaped && !guess) return { phase: 'guess', caught };
+    const guessed = escaped ? null : guess === 'yes';
+    const perfect = escaped ? imposters.filter(id => !ballots.includes(id)) : [];
     return {
-      usedTiebreak: true,
-      reason: 'vote',
-      imposterWon: second.winnerId !== imposterId,
-      counts: second.counts,
+      phase: 'result', caught, decisions, reason, guessed, perfect,
+      imposterWon: escaped || guessed,
+      usedTiebreak: decisions[decisions.length - 1].runoff,
     };
   }
 
-  function sameSet(left, right) {
-    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
-    const seen = new Set(right);
-    return seen.size === right.length && left.every((id) => seen.has(id));
-  }
-
-  function escapePoints(playerCount) {
-    if (!Number.isInteger(playerCount) || playerCount < 2) throw new Error('players');
-    return Math.round((playerCount / 2) * 10) / 10;
-  }
-
-  function playerRoundPoints(playerCount, isImposter, imposterWon, votedCorrectly) {
-    if (isImposter) return imposterWon ? escapePoints(playerCount) : 0;
-    if (!votedCorrectly) return 0;
-    return imposterWon ? 0.5 : 1;
+  function scoreRound(ids, imposters, outcome) {
+    if (outcome.phase !== 'result') throw new Error('Round is incomplete');
+    // Base in tenths: 20 +/- 2 per regular player above/below four per imposter.
+    // Keep the denominator until the end so fractional ratios round only once.
+    const n = imposters.length;
+    const adjustment = 2 * (ids.length - 5 * n);
+    const imposterRate = outcome.guessed === null ? 100 : outcome.guessed ? 50 : 0;
+    const voterRate = outcome.guessed === null ? 50 : outcome.guessed ? 75 : 100;
+    const points = new Map();
+    for (const id of ids) {
+      if (imposters.includes(id)) {
+        const rate = outcome.perfect.includes(id) ? 125 : imposterRate;
+        points.set(id, Math.round((20 * n - adjustment) * rate / (100 * n)) / 10);
+      } else {
+        const hits = outcome.decisions.filter(vote => imposters.includes(vote.choices[vote.voters.indexOf(id)])).length;
+        const total = (20 * n + adjustment) * voterRate * hits;
+        points.set(id, Math.round(total / (100 * n * outcome.decisions.length)) / 10);
+      }
+    }
+    return { points, imposterRate, voterRate };
   }
 
   function publicPhase(phase) {
@@ -233,9 +251,9 @@
     pickEntry: pickEntry,
     drawWord: drawWord,
     judgeCounts: judgeCounts,
-    settleCounts: settleCounts,
-    escapePoints: escapePoints,
-    playerRoundPoints: playerRoundPoints,
+    imposterLimits: imposterLimits,
+    resolveVotes: resolveVotes,
+    scoreRound: scoreRound,
     publicPhase: publicPhase,
   };
 });

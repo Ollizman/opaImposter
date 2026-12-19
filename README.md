@@ -1,28 +1,65 @@
 # Imposter
 
-A pass-the-phone word game for people in the same room.
+[Pelaa Imposteria](https://ollizman.github.io/opaImposter/) · 3–10 pelaajaa · Yksi puhelin
 
-## Play
+Tavalliset pelaajat tietävät saman sanan. Imposterit näkevät vain vihjeen ja yrittävät sulautua joukkoon. Löydättekö heidät kaikki?
 
-Open `index.html` on a computer, or the GitHub Pages link on a phone. One phone is enough.
+## Näin pelaatte
 
-1. Add 3 to 10 players in the order they are sitting. After the first round, the next round starts in a new random order.
-2. Deal the cards and pass the phone. Each person opens only their own card.
-3. Regular players see the word, and *** where the hint is. The imposter sees the hint instead of the word.
-4. Each person says one short clue out loud and does not say the word.
-5. After the last card, COUNT THE VOTES IN THE PLAYER LIST ORDER. Plus adds the current person's vote. Minus takes back the last plus, and the next plus is that same person's vote again.
-6. A player who votes for the imposter scores 1 if the imposter is caught, and 0.5 if the imposter gets away. The imposter scores half the number of players when they get away, to one decimal. The result shows the round and the session total. A leaderboard is saved on the phone.
-7. A tie that includes the imposter goes to a second vote between the tied players. If that vote ties again, the imposter wins. If the first tie does not include the imposter, the imposter wins straight away.
+1. Valitkaa sanapaketti ja lisätkää pelaajat istumajärjestyksessä. Valitkaa Impostereiden määrä ja napauttakaa **Jaa kortit**. Kun pelaajia on 3–4, Impostereita on yksi. Jos pelaajia on 5–7, voitte valita 1–2 (oletus 1). Jos pelaajia on 8–10, voitte valita 1–3 (oletus 2).
+2. Kierrättäkää puhelinta. Jokainen katsoo vain oman korttinsa ja piilottaa sen ennen kuin antaa puhelimen eteenpäin. Tavallinen pelaaja näkee sanan ja vihjeen paikalla `***`. Imposter näkee vain vihjeen.
+3. Jokainen antaa vuorollaan yhden lyhyen vihjeen ääneen. Itse sanaa ei saa sanoa.
+4. LASKE ÄÄNET PELAAJALISTAN JÄRJESTYKSESSÄ. Ruutu kertoo, kuka äänestää. Paina **+** epäillyn kohdalla. **−** peruu viimeisen äänen ja palauttaa vuoron samalle äänestäjälle.
+5. Jos eniten ääniä saa tavallinen pelaaja, Imposterit voittavat heti. Kiinni jäänyt Imposter ei enää äänestä eikä häntä voi äänestää. Jatkakaa, kunnes kaikki Imposterit ovat jääneet kiinni tai joku pääsee pakoon.
+6. Jos kaikki Imposterit jäävät kiinni, he saavat vielä yhden yhteisen arvauksen ääneen. Merkitkää **Oikein** tai **Väärin**. Oikea arvaus pelastaa koko Imposter-joukkueen.
 
-Spoken clues stay in the room. They are not typed in. Refreshing the page during a card returns to the handoff screen.
+Imposterit saavat saman vihjeen, mutta kortit eivät paljasta muita Impostereita. Jos kärjessä on tasapeli ja mukana on vähintään yksi Imposter, jäljellä olevat pelaajat äänestävät uudelleen kärkinimien kesken. Uusi tasapeli tai tasapeli ilman Imposteria tuo voiton Impostereille.
 
-## Host on GitHub
+Seuraavalla kierroksella pelaajajärjestys arvotaan niin, ettei sama pelaaja aloita kahdesti peräkkäin. Tulosruudun alareunan kahvasta voit avata pelaajien muokkauksen, tulostaulun ja palautteen.
 
-This is a static site, so GitHub Pages can host it for free from a public repository.
+## Pisteet ja tulostaulut
 
-1. Create a public GitHub repository and push this folder.
-2. Open Settings, then Pages.
-3. Deploy from the `main` branch, folder `/` (root).
-4. Open `https://<user>.github.io/<repo>/`.
+Kun yhtä Imposteria kohti on neljä tavallista pelaajaa, kummankin roolin peruspisteet ovat 2. Jokainen ylimääräinen tavallinen pelaaja Imposteria kohti kasvattaa äänestäjän peruspisteitä 0,2:lla ja pienentää Imposterin peruspisteitä saman verran. Jos pelaajia on vähemmän, muutos on päinvastainen.
 
-Paths are relative, so the site works in a project subfolder.
+- **Pako:** jokainen Imposter saa 100 % omista peruspisteistään. Oikein äänestänyt saa 50 % omistaan.
+- **Täydellinen pako:** paon yhteydessä ilman yhtäkään ääntä selvinnyt Imposter saa 125 % normaalin 100 %:n sijaan. Myös ennen uusintaäänestystä saadut äänet estävät bonuksen.
+- **Oikea loppuarvaus:** Imposterit saavat 50 % ja oikein äänestäneet 75 %.
+- **Väärä loppuarvaus:** Imposterit saavat 0 % ja oikein äänestäneet 100 %.
+
+Väärästä äänestä ei saa pisteitä. Jos äänestyksiä on useita, ne painavat yhtä paljon. Ääni kenelle tahansa mukana olevalle Imposterille on oikein. Tasapelissä vain uusintaääni ratkaisee äänestäjän pisteet. Lopputulos pyöristetään yhden desimaalin tarkkuuteen.
+
+Esimerkiksi seitsemällä pelaajalla ja yhdellä Imposterilla täydellinen pako tuo 2,0 pistettä ja tavallinen pako 1,6. Oikeasta loppuarvauksesta Imposter saa 0,8 pistettä ja oikein äänestäneet 1,8 pistettä kukin. Väärällä arvauksella oikein äänestäneet saavat 2,4 pistettä kukin.
+
+Tulosruutu näyttää kierroksen ja tämän pelikerran pisteet. **Tulostaulu** näyttää eri puhelimilla pelattujen kierrosten tulokset:
+
+- **Kokonaispisteet** sisältää kaikki tallennetut kierrokset, myös kilpailujen uusinnat.
+- **Tavallinen sanapaketti:** pelaajan kaikki kyseisellä paketilla saamat pisteet lasketaan yhteen.
+- **Kilpailupaketti:** vain ensimmäinen kyseiselle paketille tallennettu tulos per nimi lasketaan, myös nolla. Uusinta ei korvaa aiempaa tulosta. Tasapisteillä jaetaan sama sija.
+
+**Tyhjennä kaikki tulostaulut** poistaa vahvistuksen jälkeen yhteisen historian ja kaikkien pakettien tulokset kaikilta pelaajilta.
+
+## Oma sanapaketti ja joulukisa
+
+1. Napauta sanapakettien vieressä olevaa **+**-painiketta. Anna paketille nimi, esimerkiksi *Joulu 2026*, ja kirjoita tekijän nimi.
+2. Valitse **Kilpailupaketti**, jos haluat verrata eri porukoiden ensimmäisiä tuloksia. Oletuksena paketti on tavallinen.
+3. Lisää vähintään viisi vihjettä ja jokaiselle 1–5 sanaa. Esimerkiksi vihjeelle *Joulupöytä* sopivat *laatikko*, *rosolli* ja *kinkku*. Tallenna paketti.
+4. Pyydä kaikkia porukoita avaamaan sama paketti. Käyttäkää eri nimimerkkejä myös eri porukoissa: `Olli` ja `olli` ovat sama pelaaja. Nimiä ei vahvisteta kirjautumalla.
+5. Avaa **Tulostaulu** ja valitse kisapaketti. Näet myös kunkin pelaajan ryhmäkoon. Pisteet lasketaan samoin kuin tavallisessa pelissä. Vertailu on helpointa, jos ryhmissä on yhtä monta tavallista pelaajaa Imposteria kohti.
+
+Uutta kilpailua varten kannattaa luoda uusi paketti omalla nimellä. Paketit ja tulokset ovat yhteisiä, joten vältä yksityisiä tietoja. Puhelin muistaa käytetyt sanat pakettikohtaisesti ja suosii uusia vihjeitä. Kun sanat loppuvat, paketti alkaa alusta.
+
+## Kehitys ja julkaisu
+
+Peli on staattinen sivusto. Käynnistä paikallinen palvelin projektin hakemistossa komennolla `python -m http.server 8000` ja avaa `http://localhost:8000/`. Myös paikallinen versio käyttää `sheet.js`-tiedoston osoitetta, joten käytä testatessa erillistä taulukkoa.
+
+GitHub Actions julkaisee `master`-haaraan työnnetyt muutokset GitHub Pagesiin. Valitse arkiston kohdassa **Settings → Pages** julkaisulähteeksi **GitHub Actions**.
+
+### Google Sheets ja Apps Script
+
+GitHub Pages ei päivitä taulukon skriptiä. Kopioi `imposter_scores.gs` taulukon Apps Script -projektiin. Julkaise se verkkosovelluksena omalla tililläsi ja salli käyttö kaikille. Käytä `appsscript.json`-tiedostossa vain oikeutta `https://www.googleapis.com/auth/spreadsheets.currentonly`. Aseta ensimmäisellä julkaisukerralla `/exec`-osoite `sheet.js`-tiedostoon.
+
+Päivityksissä valitse **Deploy → Manage deployments → kynä → New version → Deploy**. Näin osoite pysyy samana. Julkaise uusi skripti ennen kilpailupaketin luomista.
+
+- `words_`-välilehden ensimmäisellä rivillä ovat luontiaika (A1), tekijä (B1) ja pisteytystapa (C1: `regular` tai `competition`). Vihjeet alkavat solusta A2, sanat solusta B2 oikealle. Vanhat paketit ilman pisteytystapaa ovat tavallisia.
+- `scores` on kaikkien tulostaulujen yhteinen lähde. Skripti lisää vanhojen viiden sarakkeen perään paketin tunnisteen (`packId`) ja tulostyypin (`packEntry`). `regular` lasketaan paketin yhteispisteisiin, `competition` kilpailuun ja `repeat` vain kokonaispisteisiin. Vanhat tulokset ilman pakettitietoa säilyvät kokonaispisteissä. Paketin tunniste on välilehden nimi, joten älä nimeä kilpailun välilehteä uudelleen kesken kilpailun.
+- `feedback` sisältää palautteet ja `improvement` kehitysideat lähettäjän nimineen.

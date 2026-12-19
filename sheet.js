@@ -5,6 +5,7 @@
 
 (function (root) {
   var BOARD_KEY = 'opa-imposter-board';
+  var packScoring = false;
   var SHEET_URL = 'https://script.google.com/macros/s/AKfycbzV9LNb8e1xu_MRsmT6UptUILInpxa05NTSB83K3MQDNjFJt__yEaszFe1QGN-ULC0G/exec';
 
   function roundTenths(value) {
@@ -13,7 +14,7 @@
   }
 
   function scoreKey(name) {
-    return String(name || '').trim().toLocaleLowerCase();
+    return String(name || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
   }
 
   function url() {
@@ -21,13 +22,13 @@
   }
 
   function emptyBoard() {
-    return { players: {}, history: [] };
+    return { players: Object.create(null), history: [] };
   }
 
   function loadLocal() {
     try {
       var data = JSON.parse(localStorage.getItem(BOARD_KEY));
-      var players = {};
+      var players = Object.create(null);
       if (data && data.players && typeof data.players === 'object') {
         Object.keys(data.players).forEach(function (key) {
           var item = data.players[key];
@@ -73,6 +74,7 @@
     board.history.unshift({
       id: round.id,
       at: round.at,
+      packId: round.packId,
       imposterWon: Boolean(round.imposterWon),
       scores: round.scores || [],
     });
@@ -94,6 +96,19 @@
       board.history = data.history.filter(function (item) {
         return item && typeof item.id === 'string';
       }).slice(0, 30);
+    }
+    if (data.packBoards && typeof data.packBoards === 'object') {
+      board.packBoards = Object.create(null);
+      Object.keys(data.packBoards).forEach(function (id) {
+        var pack = data.packBoards[id];
+        if (!pack || !pack.players) return;
+        board.packBoards[id] = {
+          competition: pack.competition === true,
+          players: Object.values(pack.players).filter(function (row) {
+            return row && typeof row.name === 'string' && Number.isFinite(row.points);
+          }),
+        };
+      });
     }
     return board;
   }
@@ -119,10 +134,15 @@
   }
 
   function sendWordPack(pack) {
+    // An older deployment would silently save a competition as a regular pack.
+    if (pack && pack.competition && !packScoring) {
+      return Promise.resolve({ ok: false, error: 'updateScoreScript' });
+    }
     return send({
       wordPack: true,
       name: pack && pack.name,
       creator: pack && pack.creator,
+      competition: pack && pack.competition === true,
       pairs: pack && pack.pairs,
     });
   }
@@ -148,6 +168,7 @@
   }
 
   function cleanPacks(data) {
+    packScoring = Boolean(data && data.packScoring);
     var packs = [];
     var list = data && data.packs;
     if (!Array.isArray(list)) return packs;
@@ -160,7 +181,9 @@
         var words = group.words.map(function (word) { return String(word).trim(); }).filter(Boolean);
         if (words.length) categories.push({ hint: String(group.hint).trim(), words: words });
       });
-      if (categories.length) packs.push({ id: item.id, label: item.label, categories: categories });
+      if (categories.length) {
+        packs.push({ id: item.id, label: item.label, competition: item.competition === true, categories: categories });
+      }
     });
     return packs;
   }

@@ -46,12 +46,27 @@ input { font: inherit; }
 
 button { cursor: pointer; }
 
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  height: 65vh;
+  pointer-events: none;
+  opacity: 0.35;
+  background:
+    radial-gradient(circle at 15% 17%, var(--paper) 1px, transparent 1.6px) 0 0 / 109px 131px,
+    radial-gradient(circle at 76% 61%, var(--paper) 1.4px, transparent 2px) 0 0 / 187px 151px,
+    radial-gradient(circle at 45% 50%, var(--accent) 0.8px, transparent 1.4px) 0 0 / 83px 97px;
+  mask-image: linear-gradient(black, transparent);
+}
+
 ::selection {
   background: var(--accent);
   color: var(--accent-ink);
 }
 
 .app {
+  position: relative;
   width: min(100%, 32rem);
   min-height: 100dvh;
   margin: 0 auto;
@@ -124,7 +139,27 @@ button { cursor: pointer; }
   overflow-wrap: break-word;
 }
 
-.title { font-size: clamp(3.6rem, 18vw, 5.2rem); }
+.title {
+  position: relative;
+  font-size: min(16vw, 5.2rem);
+}
+
+.title::after {
+  content: '';
+  position: absolute;
+  top: calc(-1.15rem - env(safe-area-inset-top));
+  right: -0.35rem;
+  width: 24%;
+  aspect-ratio: 126 / 142;
+  background: url('winter.svg') center top / contain no-repeat;
+  pointer-events: none;
+}
+
+.brand::after {
+  content: '❄';
+  margin-left: 0.55rem;
+  color: var(--accent);
+}
 
 .headline { font-size: clamp(2.5rem, 11vw, 3.7rem); }
 
@@ -500,6 +535,25 @@ button { cursor: pointer; }
   transform: rotate(-6deg);
 }
 
+.stamp.perfect {
+  margin: 0.45rem 0;
+  color: var(--accent);
+  border-color: currentColor;
+  font-size: clamp(0.9rem, 4.2vw, 1.3rem);
+  transform: rotate(-3deg);
+  animation: stamp-in 0.4s ease-out both;
+}
+
+@keyframes stamp-in {
+  from { opacity: 0; transform: rotate(-10deg) scale(1.2); }
+  70% { opacity: 1; transform: rotate(-3deg) scale(0.94); }
+  to { transform: rotate(-3deg); }
+}
+
+.bonus { margin: 0; color: var(--accent); font-weight: 700; }
+
+.bonus, .reveal-who, .note { overflow-wrap: anywhere; }
+
 .order {
   list-style: none;
   margin: 0;
@@ -599,7 +653,7 @@ button { cursor: pointer; }
 
 .score-head span:nth-child(n + 2) { text-align: right; }
 
-.score-row .who { overflow-wrap: break-word; }
+.score-row .who { min-width: 0; overflow-wrap: anywhere; }
 
 .score-row .voted {
   display: block;
@@ -624,6 +678,22 @@ button { cursor: pointer; }
 .score-row .zero { color: var(--muted); }
 
 .board-row { grid-template-columns: 1fr auto; }
+
+.competition-row {
+  grid-template-columns: minmax(0, 1fr) auto 3rem;
+  align-items: center;
+}
+
+.group-size,
+.competition-note,
+.competition-option .note,
+#score-notice { font-size: 0.92rem; }
+
+.group-size { color: var(--muted); }
+
+#score-notice:empty { display: none; }
+
+#score-notice .btn { margin-top: 0.5rem; }
 
 .history {
   display: flex;
@@ -658,7 +728,49 @@ button { cursor: pointer; }
 .pack-list .btn {
   width: auto;
   min-height: 2.8rem;
+  overflow-wrap: anywhere;
 }
+
+.imposter-picker { align-items: center; }
+
+.imposter-picker .eyebrow { margin-right: auto; }
+
+.imposter-picker .btn { min-width: 2.8rem; padding: 0.5rem; }
+
+.trophy {
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.35em;
+  vertical-align: -0.18em;
+  color: var(--accent);
+}
+
+.selected .trophy { color: inherit; }
+
+.competition-note { margin-top: 0.5rem; }
+
+.competition-option {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--raised);
+  padding: 0.9rem;
+  cursor: pointer;
+}
+
+.competition-option:has(:checked) { border-color: var(--accent); }
+
+.competition-option input {
+  accent-color: var(--accent);
+  flex: none;
+  margin: 0.12rem 0 0;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.competition-option .note { display: block; margin-top: 0.2rem; }
 
 .pack-list .pack-add {
   min-width: 2.8rem;
@@ -825,6 +937,7 @@ button { cursor: pointer; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .stamp.perfect,
   .screen.is-entering { animation: none; }
   .btn:active { transform: none; }
 }

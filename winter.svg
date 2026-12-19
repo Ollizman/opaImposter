@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 126 142" fill="none">
+  <defs>
+    <radialGradient id="red" cx=".32" cy=".24" r=".78">
+      <stop stop-color="#f78765"/>
+      <stop offset=".48" stop-color="#d95640"/>
+      <stop offset="1" stop-color="#8d3026"/>
+    </radialGradient>
+    <linearGradient id="gold" x2=".88" y2=".35">
+      <stop stop-color="#fff1c4"/>
+      <stop offset=".52" stop-color="#efb15a"/>
+      <stop offset="1" stop-color="#b97239"/>
+    </linearGradient>
+    <path id="needle" d="M0 0Q15 7 36 4M6 2l11-6M7 2l8 7M12 3l12-6M13 3l9 8M19 4l11-5M20 4l10 6M26 4l8-3M26 4l9 4"/>
+    <g id="flake" stroke="#fff4db" stroke-width="1.6" stroke-linecap="round">
+      <path id="axis" d="M0-15v30M-4-11l4 4 4-4M-4 11l4-4 4 4"/>
+      <use href="#axis" transform="rotate(60)"/>
+      <use href="#axis" transform="rotate(120)"/>
+    </g>
+    <path id="spark" d="M0-6Q.7-.7 4 0Q.7.7 0 6Q-.7.7-4 0Q-.7-.7 0-6" fill="#ffe2a2"/>
+  </defs>
+  <g stroke="#d2a46b" stroke-width="1.2">
+    <path d="M23 0v41M65 0v72M107 0v36"/>
+    <circle cx="65" cy="69" r="3"/>
+  </g>
+  <g stroke-width="2.3" stroke-linecap="round">
+    <path stroke="#826344" d="M126 3Q69 16 5 3"/>
+    <g stroke="#435e49">
+      <use href="#needle" transform="translate(47 6) rotate(158)"/>
+      <use href="#needle" transform="translate(76 8) rotate(154)"/>
+      <use href="#needle" transform="translate(88 8) rotate(104)"/>
+      <use href="#needle" transform="translate(103 6) rotate(45)"/>
+      <use href="#needle" transform="translate(120 3) rotate(133)"/>
+    </g>
+    <g stroke="#819577" stroke-width="1.7">
+      <use href="#needle" transform="translate(37 5) rotate(172)"/>
+      <use href="#needle" transform="translate(62 8) rotate(141)"/>
+      <use href="#needle" transform="translate(81 6) rotate(161)"/>
+      <use href="#needle" transform="translate(111 7) rotate(119)"/>
+      <use href="#needle" transform="translate(119 1) rotate(80)"/>
+    </g>
+  </g>
+  <g fill="#e15a4a">
+    <circle cx="42" cy="14" r="4"/><circle cx="49" cy="11" r="3"/><circle cx="47" cy="18" r="3"/>
+    <circle cx="96" cy="20" r="4"/><circle cx="102" cy="15" r="3"/>
+  </g>
+  <g fill="url(#gold)">
+    <path d="M23 35l4.8 11.5 12.5.9-9.6 8.1 3 12.2L23 61l-10.7 6.7 3-12.2-9.6-8.1 12.5-.9z"/>
+    <rect x="59" y="71" width="12" height="8" rx="2"/>
+    <rect x="103" y="35" width="8" height="6" rx="1"/>
+    <circle cx="107" cy="53" r="14"/>
+  </g>
+  <path d="M94 48q13 9 26 0M94 55q13 9 26 0" stroke="#fff1cf" stroke-width="2"/>
+  <circle cx="65" cy="102" r="26" fill="url(#red)"/>
+  <use href="#flake" transform="translate(65 102) rotate(12)"/>
+  <path d="M47 90q3-5 8-7" stroke="#ffe6cd" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+  <use href="#spark" x="44" y="61"/>
+  <use href="#spark" x="103" y="97"/>
+  <use href="#spark" x="25" y="111"/>
+  <g fill="#f6f1e7">
+    <circle cx="17" cy="87" r="2"/><circle cx="84" cy="61" r="1.5"/>
+    <circle cx="111" cy="79" r="2"/><circle cx="97" cy="121" r="1.5"/>
+  </g>
+</svg>

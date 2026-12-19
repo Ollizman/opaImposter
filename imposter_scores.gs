@@ -10,6 +10,7 @@
 // Saving this file does not change the /exec address until that new version is published.
 
 var SHEET_NAME = 'scores';
+var SCORE_HEADERS = ['roundId', 'at', 'result', 'name', 'points', 'packId', 'packEntry'];
 
 function sheet_() {
   var ss = SpreadsheetApp.getActive();
@@ -18,7 +19,9 @@ function sheet_() {
     sheet = ss.insertSheet(SHEET_NAME);
   }
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(['roundId', 'at', 'result', 'name', 'points']);
+    sheet.appendRow(SCORE_HEADERS);
+  } else if (sheet.getLastColumn() === 5) {
+    sheet.getRange(1, 6, 1, 2).setValues([SCORE_HEADERS.slice(5)]);
   }
   return sheet;
 }
@@ -30,7 +33,7 @@ function doGet(e) {
 }
 
 // Tabs named words_yleinen, words_maantiede, and so on.
-// Row 1 is info: A1 is the creation time and B1 is the creator.
+// Row 1 is info: A1 is the creation time, B1 the creator, C1 the scoring mode.
 // From row 2, column A is the hint and the following columns are the words.
 // A pack that still has the creator in A2, with no words on that row, is read from row 3.
 // An older tab that starts with a hint, or with a hint/vihje header, still reads as before.
@@ -51,9 +54,11 @@ function readWords_() {
       var words = rowWords_(values[r]);
       if (words.length) categories.push({ hint: hint, words: words });
     }
-    if (categories.length) packs.push({ id: name, label: label, categories: categories });
+    if (categories.length) {
+      packs.push({ id: name, label: label, competition: isCompetition_(values[0]), categories: categories });
+    }
   }
-  return { packs: packs };
+  return { packs: packs, packScoring: true };
 }
 
 function rowWords_(row) {
@@ -68,6 +73,10 @@ function rowWords_(row) {
 function isCreatedAt_(value) {
   if (value instanceof Date && !isNaN(value.getTime())) return true;
   return /^\d{4}-\d{2}-\d{2}(?:[T ]|$)/.test(String(value || '').trim());
+}
+
+function isCompetition_(info) {
+  return isCreatedAt_(info[0]) && info[2] === 'competition';
 }
 
 function wordStart_(values) {
@@ -89,30 +98,74 @@ function doPost(e) {
     var body = JSON.parse(e.postData.contents);
     if (body.wordPack) return json_(writeWordPack_(body));
     if (body.feedback) return json_(writeFeedback_(body));
-    if (body.clear) {
-      var clearing = sheet_();
-      if (clearing.getLastRow() > 1) {
-        clearing.getRange(2, 1, clearing.getLastRow() - 1, 5).clearContent();
-      }
-      return json_({ ok: true });
-    }
-    var id = String(body.id || '');
-    if (!id) return json_({ ok: false });
-    var existing = sheet_().getDataRange().getValues();
-    for (var i = 1; i < existing.length; i++) {
-      if (String(existing[i][0]) === id) return json_({ ok: true, duplicate: true });
-    }
-    var result = body.imposterWon ? 'away' : 'caught';
-    var at = body.at || new Date().toISOString();
-    var scores = Array.isArray(body.scores) ? body.scores : [];
-    scores.forEach(function (score) {
-      sheet_().appendRow([id, at, result, String(score.name || ''), Number(score.points) || 0]);
-    });
-    return json_({ ok: true });
+    return json_(writeScores_(body));
   } catch (err) {
     var message = err && err.message ? String(err.message) : String(err);
     if (message.length > 180) message = message.slice(0, 180);
     return json_({ ok: false, error: message });
+  }
+}
+
+function playerKey_(name) {
+  return String(name || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+// Reserve the first competition score for each name across all phones, including a zero.
+// Store the decision with the round so sorting the sheet cannot change it.
+function writeScores_(body) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var sheet = sheet_();
+    if (body.clear) {
+      if (sheet.getLastRow() > 1) {
+        sheet.getRange(2, 1, sheet.getLastRow() - 1, SCORE_HEADERS.length).clearContent();
+      }
+      SpreadsheetApp.flush();
+      return { ok: true };
+    }
+    var id = String(body.id || '');
+    var scores = Array.isArray(body.scores) ? body.scores : [];
+    if (!id || !scores.length) return { ok: false };
+    var packId = String(body.packId || '');
+    if (packId && packId !== 'builtin' && packId.indexOf('words_') !== 0) return { ok: false };
+    var existing = sheet.getDataRange().getValues();
+    var entered = new Set();
+    var skipped = [];
+    var duplicate = false;
+    for (var i = 1; i < existing.length; i++) {
+      var row = existing[i];
+      if (String(row[0]) === id) {
+        duplicate = true;
+        if (row[6] === 'repeat') skipped.push(String(row[3]));
+      }
+      if (row[5] === packId && row[6] === 'competition') entered.add(playerKey_(row[3]));
+    }
+    if (duplicate) return { ok: true, duplicate: true, skipped: skipped };
+    var competition = false;
+    if (packId && packId !== 'builtin') {
+      var pack = SpreadsheetApp.getActive().getSheetByName(packId);
+      if (!pack || pack.getName() !== packId) return { ok: false };
+      competition = isCompetition_(pack.getRange(1, 1, 1, 3).getValues()[0]);
+    }
+    var result = body.imposterWon ? 'away' : 'caught';
+    var at = body.at || new Date().toISOString();
+    var rows = scores.map(function (score) {
+      var name = String(score.name || '').trim().replace(/\s+/g, ' ');
+      var key = playerKey_(name);
+      var entry = packId ? 'regular' : '';
+      if (competition) {
+        entry = entered.has(key) ? 'repeat' : 'competition';
+        if (entry === 'repeat') skipped.push(name);
+        entered.add(key);
+      }
+      return [id, at, result, name, Number(score.points) || 0, packId, entry].map(cellText_);
+    });
+    sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, SCORE_HEADERS.length).setValues(rows);
+    SpreadsheetApp.flush();
+    return { ok: true, skipped: skipped };
+  } finally {
+    lock.releaseLock();
   }
 }
 
@@ -180,8 +233,12 @@ function wordSheetTitle_(label) {
   return title.length > 'words_'.length ? title : '';
 }
 
+function cellText_(value) {
+  return typeof value === 'string' && value.startsWith('=') ? "'" + value : value;
+}
+
 function padRow_(row, width) {
-  var copy = row.slice();
+  var copy = row.map(cellText_);
   while (copy.length < width) copy.push('');
   return copy;
 }
@@ -192,7 +249,7 @@ function writeWordPack_(body) {
   var pairs = Array.isArray(body && body.pairs) ? body.pairs : [];
   var rows = [];
   var seen = {};
-  var width = 2;
+  var width = 3;
   for (var i = 0; i < pairs.length && rows.length < 40; i++) {
     var hint = clipText_(pairs[i] && pairs[i].hint, 40);
     var list = pairs[i] && pairs[i].words;
@@ -220,7 +277,8 @@ function writeWordPack_(body) {
   if (!ss) return { ok: false, error: 'words' };
   if (findSheet_(title)) return { ok: false, error: 'packExists' };
   var sheet = ss.insertSheet(title);
-  var grid = [padRow_([new Date().toISOString(), creator], width)];
+  var mode = body.competition === true ? 'competition' : 'regular';
+  var grid = [padRow_([new Date().toISOString(), creator, mode], width)];
   for (var r = 0; r < rows.length; r++) grid.push(padRow_(rows[r], width));
   sheet.getRange(1, 1, grid.length, width).setValues(grid);
   return { ok: true, id: title };
@@ -255,11 +313,20 @@ function writeFeedback_(body) {
   return { ok: true };
 }
 
+function addPoints_(players, name, points) {
+  var key = playerKey_(name);
+  if (!players[key]) players[key] = { name: name, points: 0 };
+  players[key].name = name;
+  players[key].points = Math.round((players[key].points + points) * 10) / 10;
+  return players[key];
+}
+
 function readBoard_() {
   var values = sheet_().getDataRange().getValues();
-  var rounds = {};
+  var rounds = Object.create(null);
   var order = [];
-  var players = {};
+  var players = Object.create(null);
+  var packBoards = Object.create(null);
   for (var i = 1; i < values.length; i++) {
     var id = String(values[i][0] || '');
     var name = String(values[i][3] || '');
@@ -276,13 +343,27 @@ function readBoard_() {
     }
     var points = Math.round((Number(values[i][4]) || 0) * 10) / 10;
     rounds[id].scores.push({ name: name, points: points });
-    var key = name.toLowerCase();
-    if (!players[key]) players[key] = { name: name, points: 0 };
-    players[key].name = name;
-    players[key].points = Math.round((players[key].points + points) * 10) / 10;
+    addPoints_(players, name, points);
+    var packId = values[i][5];
+    var entry = values[i][6];
+    if (!packId || entry === 'repeat') continue;
+    if (!packBoards[packId]) {
+      packBoards[packId] = { competition: entry === 'competition', players: Object.create(null) };
+    }
+    var player = addPoints_(packBoards[packId].players, name, points);
+    if (entry === 'competition') player.roundId = id;
   }
+  Object.keys(packBoards).forEach(function (packId) {
+    var board = packBoards[packId];
+    if (!board.competition) return;
+    Object.keys(board.players).forEach(function (key) {
+      var player = board.players[key];
+      if (rounds[player.roundId]) player.groupSize = rounds[player.roundId].scores.length;
+    });
+  });
   return {
     players: players,
+    packBoards: packBoards,
     history: order.map(function (roundId) { return rounds[roundId]; }).reverse().slice(0, 30),
   };
 }
