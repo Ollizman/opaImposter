@@ -190,9 +190,12 @@
           runoff = true;
           continue;
         }
-        decisions.push({ voters, choices, counts: vote.counts, runoff });
+        const caughtImposter = imposters.includes(vote.winnerId);
+        const easyTarget = caughtImposter && voters.every((id, index) =>
+          imposters.includes(id) || choices[index] === vote.winnerId);
+        decisions.push({ voters, choices, counts: vote.counts, runoff, easyTarget });
         if (vote.kind === 'tie') reason = runoff ? 'tie' : 'miss';
-        if (imposters.includes(vote.winnerId)) caught.push(vote.winnerId);
+        if (caughtImposter) caught.push(vote.winnerId);
         break;
       }
       if (caught.length < decisions.length) break;
@@ -216,7 +219,7 @@
     // Keep the denominator until the end so fractional ratios round only once.
     const n = imposters.length;
     const adjustment = 2 * (ids.length - 5 * n);
-    const imposterRate = outcome.guessed === null ? 100 : outcome.guessed ? 50 : 0;
+    const imposterRate = outcome.guessed === null ? 110 : outcome.guessed ? 100 : 0;
     const voterRate = outcome.guessed === null ? 50 : outcome.guessed ? 75 : 100;
     const points = new Map();
     for (const id of ids) {
@@ -224,8 +227,12 @@
         const rate = outcome.perfect.includes(id) ? 125 : imposterRate;
         points.set(id, Math.round((20 * n - adjustment) * rate / (100 * n)) / 10);
       } else {
-        const hits = outcome.decisions.filter(vote => imposters.includes(vote.choices[vote.voters.indexOf(id)])).length;
-        const total = (20 * n + adjustment) * voterRate * hits;
+        let weightedHits = 0;
+        for (const vote of outcome.decisions) {
+          const choice = vote.choices[vote.voters.indexOf(id)];
+          if (imposters.includes(choice)) weightedHits += vote.easyTarget ? 0.75 : 1;
+        }
+        const total = (20 * n + adjustment) * voterRate * weightedHits;
         points.set(id, Math.round(total / (100 * n * outcome.decisions.length)) / 10);
       }
     }

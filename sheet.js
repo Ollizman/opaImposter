@@ -127,6 +127,15 @@
     });
   }
 
+  function deleteWordPack(packId, auth) {
+    return send({
+      deletePack: true,
+      packId: packId,
+      token: auth && auth.token,
+      password: auth && auth.password,
+    });
+  }
+
   function sendWordPack(pack) {
     // Older deployments would silently drop the competition mode or opening time.
     if (pack && pack.competition && (!packScoring || (pack.opensAt && !packScheduling))) {
@@ -207,6 +216,7 @@
     send: send,
     sendFeedback: sendFeedback,
     sendWordPack: sendWordPack,
+    deleteWordPack: deleteWordPack,
     read: read,
     readWords: readWords,
   };

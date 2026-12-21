@@ -21,14 +21,16 @@ Seuraavalla kierroksella pelaajajärjestys arvotaan niin, ettei sama pelaaja alo
 
 Kun yhtä Imposteria kohti on neljä tavallista pelaajaa, kummankin roolin peruspisteet ovat 2. Jokainen ylimääräinen tavallinen pelaaja Imposteria kohti kasvattaa äänestäjän peruspisteitä 0,2:lla ja pienentää Imposterin peruspisteitä saman verran. Jos pelaajia on vähemmän, muutos on päinvastainen.
 
-- **Pako:** jokainen Imposter saa 100 % omista peruspisteistään. Oikein äänestänyt saa 50 % omistaan.
-- **Täydellinen pako:** paon yhteydessä ilman yhtäkään ääntä selvinnyt Imposter saa 125 % normaalin 100 %:n sijaan. Myös ennen uusintaäänestystä saadut äänet estävät bonuksen.
-- **Oikea loppuarvaus:** Imposterit saavat 50 % ja oikein äänestäneet 75 %.
+- **Pako:** jokainen Imposter saa 110 % omista peruspisteistään. Oikein äänestänyt saa 50 % omistaan.
+- **Täydellinen pako:** paon yhteydessä ilman yhtäkään ääntä selvinnyt Imposter saa 125 % tavallisen paon 110 %:n sijaan. Myös ennen uusintaäänestystä saadut äänet estävät bonuksen.
+- **Oikea loppuarvaus:** Imposterit saavat 100 % ja oikein äänestäneet 75 %.
 - **Väärä loppuarvaus:** Imposterit saavat 0 % ja oikein äänestäneet 100 %.
 
 Väärästä äänestä ei saa pisteitä. Jos äänestyksiä on useita, ne painavat yhtä paljon. Ääni kenelle tahansa mukana olevalle Imposterille on oikein. Tasapelissä vain uusintaääni ratkaisee äänestäjän pisteet. Lopputulos pyöristetään yhden desimaalin tarkkuuteen.
 
-Esimerkiksi seitsemällä pelaajalla ja yhdellä Imposterilla täydellinen pako tuo 2,0 pistettä ja tavallinen pako 1,6. Oikeasta loppuarvauksesta Imposter saa 0,8 pistettä ja oikein äänestäneet 1,8 pistettä kukin. Väärällä arvauksella oikein äänestäneet saavat 2,4 pistettä kukin.
+**Helppo kohde:** jos kaikki tavalliset pelaajat äänestävät samaa Imposteria, he saavat kyseisestä äänestyksestä 25 % tavallista vähemmän pisteitä. Impostereiden ääniä ei huomioida yksimielisyyttä arvioitaessa, eikä vähennys vaikuta heidän pisteisiinsä.
+
+Esimerkiksi seitsemällä pelaajalla ja yhdellä Imposterilla täydellinen pako tuo 2,0 pistettä ja tavallinen pako 1,8. Oikeasta loppuarvauksesta Imposter saa 1,6 pistettä ja oikein äänestäneet 1,8 pistettä kukin (yksimielisinä 1,4). Väärällä arvauksella oikein äänestäneet saavat 2,4 pistettä kukin (yksimielisinä 1,8).
 
 Tulosruutu näyttää kierroksen ja tämän pelikerran pisteet. **Tulostaulu** näyttää eri puhelimilla pelattujen kierrosten tulokset:
 
@@ -42,7 +44,7 @@ Valitse sanapaketti tulostaululla ja napauta **Tyhjennä paketin tulostaulu**. V
 
 1. Napauta sanapakettien vieressä olevaa **+**-painiketta. Anna paketille nimi, esimerkiksi *Joulu 2026*, ja kirjoita tekijän nimi.
 2. Valitse **Kilpailupaketti**, jos haluat verrata eri porukoiden ensimmäisiä tuloksia. Voit asettaa **avausajan** puhelimesi paikallisajassa. Tyhjä kenttä avaa kilpailun heti. Ajastetun paketin painike näyttää avausajan kunkin pelaajan paikallisajassa. Paketti avautuu kaikille samana hetkenä, ja sitä ennen peli ei saa sanoja eikä hyväksy pisteitä.
-3. Lisää vähintään viisi vihjettä ja jokaiselle 1–5 sanaa. Esimerkiksi vihjeelle *Joulupöytä* sopivat *laatikko*, *rosolli* ja *kinkku*. Tallenna paketti.
+3. Lisää vähintään viisi vihjettä ja jokaiselle 1–5 sanaa. Esimerkiksi vihjeelle *Joulupöytä* sopivat *laatikko*, *rosolli* ja *kinkku*. Tallenna paketti. Puhelin muistaa paketin poistotunnisteen, joten tällä puhelimella **Poista paketti** ei kysy salasanaa. Muulla puhelimella saman paketin voi poistaa Apps Scriptiin asetetulla salasanalla.
 4. Pyydä kaikkia porukoita avaamaan sama paketti. Käyttäkää eri nimimerkkejä myös eri porukoissa: `Olli` ja `olli` ovat sama pelaaja. Nimiä ei vahvisteta kirjautumalla.
 5. Avaa **Tulostaulu** ja valitse kisapaketti. Näet myös kunkin pelaajan ryhmäkoon. Pisteet lasketaan samoin kuin tavallisessa pelissä. Vertailu on helpointa, jos ryhmissä on yhtä monta tavallista pelaajaa Imposteria kohti.
 
@@ -60,8 +62,8 @@ GitHub Pages ei päivitä taulukon skriptiä. Kopioi `imposter_scores.gs` tauluk
 
 Päivityksissä valitse **Deploy → Manage deployments → kynä → New version → Deploy**. Näin osoite pysyy samana. Julkaise uusi skripti ennen kilpailupaketin luomista.
 
-Lisää tyhjennyssalasana Apps Scriptin kohdassa **Project Settings → Script Properties → Add script property**. Aseta nimeksi `PACK_RESET_PASSWORD` ja arvoksi haluamasi salasana. Tallenna asetus. Ilman salasanaa tyhjennys on estetty. Älä kirjoita salasanaa pelin tiedostoihin.
+Lisää tyhjennyssalasana Apps Scriptin kohdassa **Project Settings → Script Properties → Add script property**. Aseta nimeksi `PACK_RESET_PASSWORD` ja arvoksi haluamasi salasana. Tallenna asetus. Ilman salasanaa tyhjennys on estetty, eikä pakettia voi poistaa salasanalla. Luonut puhelin voi silti poistaa paketin omalla tunnisteellaan. Älä kirjoita salasanaa pelin tiedostoihin.
 
-- `words_`-välilehden ensimmäisellä rivillä ovat luontiaika (A1), tekijä (B1), pisteytystapa (C1: `regular` tai `competition`) ja kilpailun valinnainen avausaika (D1, ISO 8601 UTC-ajassa). Vihjeet alkavat solusta A2, sanat solusta B2 oikealle. Vanhat paketit ilman pisteytystapaa ovat tavallisia.
+- `words_`-välilehden ensimmäisellä rivillä ovat luontiaika (A1), tekijä (B1), pisteytystapa (C1: `regular` tai `competition`), kilpailun valinnainen avausaika (D1, ISO 8601 UTC-ajassa) ja poistotunnisteen tiiviste (E1). Puhelin tallentaa tunnisteen luonnin yhteydessä. Paketin poisto poistaa välilehden ja merkitsee paketin tulokset `reset`-tilaan, jolloin kokonaispisteet säilyvät. Poisto onnistuu luoneen puhelimen tunnisteella tai samalla salasanalla kuin tulostaulun tyhjennys. Vihjeet alkavat solusta A2, sanat solusta B2 oikealle. Vanhat paketit ilman pisteytystapaa ovat tavallisia.
 - `scores` on kaikkien tulostaulujen yhteinen lähde. Skripti lisää vanhojen viiden sarakkeen perään paketin tunnisteen (`packId`) ja tulostyypin (`packEntry`). `regular` lasketaan paketin yhteispisteisiin ja `competition` kilpailuun. Uusinnat (`repeat`) ja tyhjennetyn tulostaulun aiemmat tulokset (`reset`) lasketaan vain kokonaispisteisiin. Vanhat tulokset ilman pakettitietoa säilyvät kokonaispisteissä. Paketin tunniste on välilehden nimi, joten älä nimeä kilpailun välilehteä uudelleen kesken kilpailun.
 - `feedback` sisältää palautteet ja `improvement` kehitysideat lähettäjän nimineen.

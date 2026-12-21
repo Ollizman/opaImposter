@@ -4,6 +4,7 @@ const ImposterLogic = window.ImposterLogic;
 const ImposterSheet = window.ImposterSheet;
 const STORAGE_KEY = 'opa-imposter-v2';
 const USED_WORDS_KEY = 'opa-imposter-used-words';
+const OWN_PACKS_KEY = 'opa-imposter-own-packs';
 const RULES_SEEN_KEY = 'opa-imposter-rules-seen';
 const MAX_PLAYERS = 10;
 const MIN_PAIRS = 5;
@@ -418,8 +419,55 @@ function saveUsedWords(packId, memory) {
   }
 }
 
+function ownPacks() {
+  try {
+    const data = JSON.parse(localStorage.getItem(OWN_PACKS_KEY));
+    return data && typeof data === 'object' ? data : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function ownPackToken(packId) {
+  const token = ownPacks()[packId];
+  return typeof token === 'string' && token ? token : '';
+}
+
+function rememberOwnPack(packId, token) {
+  try {
+    const data = ownPacks();
+    data[packId] = token;
+    localStorage.setItem(OWN_PACKS_KEY, JSON.stringify(data));
+  } catch (err) {
+    // The pack stays usable if the phone cannot store the delete token.
+  }
+}
+
+function forgetOwnPack(packId) {
+  try {
+    const data = ownPacks();
+    delete data[packId];
+    localStorage.setItem(OWN_PACKS_KEY, JSON.stringify(data));
+  } catch (err) {
+    // A leftover token cannot delete a pack that is already gone.
+  }
+}
+
+function forgetUsedWords(packId) {
+  try {
+    const raw = localStorage.getItem(USED_WORDS_KEY);
+    const data = raw ? JSON.parse(raw) : {};
+    if (!data || typeof data !== 'object' || !(packId in data)) return;
+    delete data[packId];
+    localStorage.setItem(USED_WORDS_KEY, JSON.stringify(data));
+  } catch (err) {
+    // Used words are only a local convenience.
+  }
+}
+
 function choosePack(id) {
-  if (!state.wordPacks?.some(pack => pack.id === id && !pack.opensAt)) return;
+  const pack = state.wordPacks?.find(item => item.id === id);
+  if (!pack) return;
   state.wordPackId = id;
   save();
   render();
@@ -449,7 +497,7 @@ function refreshWords(background = false) {
       if (request !== wordsRequest) return;
       state.wordPacks = packs;
       const available = packs.filter(pack => !pack.opensAt);
-      if (!available.some(pack => pack.id === state.wordPackId)) {
+      if (!packs.some(pack => pack.id === state.wordPackId)) {
         state.wordPackId = available[0]?.id || null;
       }
       // Fetch the words from the server at opening, even if the phone clock differs.
@@ -462,8 +510,10 @@ function refreshWords(background = false) {
       if (state.phase === 'setup') {
         save();
         if (background) {
-          document.querySelector('.packs')?.replaceWith(renderPackPicker());
-          document.getElementById('deal').disabled = state.players.length < 3 || !activePack();
+          if (!document.querySelector('dialog[open]')) {
+            document.querySelector('.packs')?.replaceWith(renderPackPicker());
+            document.getElementById('deal').disabled = state.players.length < 3 || !activePack();
+          }
         } else render();
       } else if (state.phase === 'board' && !document.querySelector('dialog[open]')) render();
     })
@@ -1131,6 +1181,9 @@ function saveWordSet() {
       if (state.phase !== 'word-set') return;
       state.wordSetSending = false;
       if (result && result.ok && result.id) {
+        if (typeof result.deleteToken === 'string' && result.deleteToken) {
+          rememberOwnPack(result.id, result.deleteToken);
+        }
         state.wordSetName = '';
         state.wordSetCreator = '';
         state.wordSetCompetition = false;
@@ -1348,7 +1401,6 @@ function packButton(pack, selected, choose) {
   }, svgNode('path', { d: 'M6 3h12v5a6 6 0 0 1-12 0ZM6 5H2q0 7 6 7M18 5h4q0 7-6 7M12 14v6M6 21h12' })) : null;
   return h('button', {
     type: 'button',
-    disabled: Boolean(opening),
     class: pack.id === selected ? 'btn choice selected' : 'btn choice',
     'aria-pressed': pack.id === selected ? 'true' : 'false',
     'aria-label': pack.competition ? [pack.label, t('competition'), opening].filter(Boolean).join(', ') : null,
@@ -1361,7 +1413,7 @@ function renderPackPicker() {
   if (!ImposterSheet.url()) {
     return h('p', { class: 'note' }, t('builtinWords'));
   }
-  const selected = activePack();
+  const selected = packs.find(pack => pack.id === state.wordPackId) || activePack();
   return h('div', { class: 'packs' },
     h('p', { class: 'eyebrow' }, t('words')),
     state.wordsStatus ? h('p', { class: 'note' }, t(state.wordsStatus)) : null,
@@ -1374,8 +1426,69 @@ function renderPackPicker() {
         onClick: act(openWordSet),
       }, '+'),
     ),
-    selected?.competition ? h('p', { class: 'note competition-note' }, t('competitionNotice')) : null,
+    selected?.competition && !selected.opensAt ? h('p', { class: 'note competition-note' }, t('competitionNotice')) : null,
+    selected?.id?.startsWith('words_') ? renderPackDelete(selected) : null,
   );
+}
+
+function renderPackDelete(pack) {
+  const token = ownPackToken(pack.id);
+  const input = token ? null : h('input', {
+    class: 'pair-field', type: 'password', required: true, autofocus: true,
+    autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false',
+  });
+  const status = h('p', { class: 'status alert', role: 'status' });
+  const cancel = h('button', { type: 'button', class: 'btn ghost' }, t('cancel'));
+  const submit = h('button', { type: 'submit', class: 'btn reset-confirm' }, t('deleteConfirm'));
+  const form = h('form', { class: 'choices' },
+    h('h2', { id: 'delete-pack-title' }, t('deletePackTitle', { name: pack.label })),
+    h('p', { class: 'note' }, t(token ? 'deletePackNote' : 'deletePackPasswordNote')),
+    input ? h('label', { class: 'feedback-block' }, t('password'), input) : null,
+    status,
+    h('div', { class: 'action-row' }, cancel, submit),
+  );
+  const dialog = h('dialog', { class: 'reset-dialog', 'aria-labelledby': 'delete-pack-title' }, form);
+  cancel.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => {
+    form.reset();
+    status.textContent = '';
+  });
+  dialog.addEventListener('cancel', event => {
+    if (submit.disabled) event.preventDefault();
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const auth = token ? { token } : { password: input.value };
+    if (!token && !auth.password) return;
+    if (input) input.disabled = true;
+    cancel.disabled = submit.disabled = true;
+    status.textContent = t('deletePending');
+    let result;
+    try {
+      const request = ImposterSheet.deleteWordPack(pack.id, auth);
+      if (input) input.value = '';
+      result = await request;
+    } catch {
+      result = null;
+    }
+    if (result?.ok) {
+      forgetOwnPack(pack.id);
+      forgetUsedWords(pack.id);
+      dialog.close();
+      refreshWords();
+      return;
+    }
+    if (input) input.disabled = false;
+    cancel.disabled = submit.disabled = false;
+    const error = result?.error;
+    status.textContent = t(error === 'wrongPassword' || error === 'resetNotConfigured' ? error : 'deleteFailed');
+    if (input) input.focus();
+  });
+  return [
+    h('button', { class: 'btn text', type: 'button', onClick: () => dialog.showModal() }, t('deletePack')),
+    dialog,
+  ];
 }
 
 function renderPass() {
@@ -1578,6 +1691,7 @@ function renderDecision(vote, index) {
   const label = t(vote.runoff ? 'secondVote' : 'votes');
   return [
     h('h2', { class: 'tally-title' }, state.imposterIds.length > 1 ? (index + 1) + '. ' + label : label),
+    vote.easyTarget ? h('p', { class: 'note' }, t('easyTarget')) : null,
     h('div', { class: 'tally-list' }, rows.map((row) => renderTally(row, rows[0].votes))),
   ];
 }

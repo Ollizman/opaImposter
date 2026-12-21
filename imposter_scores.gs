@@ -33,7 +33,8 @@ function doGet(e) {
 }
 
 // Tabs named words_yleinen, words_maantiede, and so on.
-// Row 1: A1 creation time, B1 creator, C1 scoring mode, D1 optional competition opening time.
+// Row 1: A1 creation time, B1 creator, C1 scoring mode, D1 optional competition opening time,
+// E1 hash of the delete token returned once to the phone that created the pack.
 // From row 2, column A is the hint and the following columns are the words.
 // A pack that still has the creator in A2, with no words on that row, is read from row 3.
 // An older tab that starts with a hint, or with a hint/vihje header, still reads as before.
@@ -108,6 +109,7 @@ function doPost(e) {
   try {
     var body = JSON.parse(e.postData.contents);
     if (body.resetPack === true) return json_(resetPackScores_(body));
+    if (body.deletePack === true) return json_(deleteWordPack_(body));
     if (body.wordPack) return json_(writeWordPack_(body));
     if (body.feedback) return json_(writeFeedback_(body));
     return json_(writeScores_(body));
@@ -274,6 +276,60 @@ function cellText_(value) {
   return typeof value === 'string' && value.startsWith('=') ? "'" + value : value;
 }
 
+function tokenHash_(token) {
+  var raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(token), Utilities.Charset.UTF_8);
+  var hex = '';
+  for (var i = 0; i < raw.length; i++) {
+    var value = raw[i];
+    if (value < 0) value += 256;
+    var part = value.toString(16);
+    hex += part.length === 1 ? '0' + part : part;
+  }
+  return hex;
+}
+
+function markPackScoresReset_(packId) {
+  var sheet = sheet_();
+  var values = sheet.getDataRange().getValues();
+  var cells = [];
+  for (var i = 1; i < values.length; i++) {
+    if (values[i][5] === packId && values[i][6] !== 'reset') cells.push('G' + (i + 1));
+  }
+  if (cells.length) sheet.getRangeList(cells).setValue('reset');
+}
+
+function deleteWordPack_(body) {
+  var packId = body && body.packId;
+  var token = body && body.token;
+  var password = body && body.password;
+  if (typeof packId !== 'string' || packId.indexOf('words_') !== 0) return { ok: false };
+  var byToken = typeof token === 'string' && token;
+  var byPassword = typeof password === 'string' && password;
+  if (!byToken && !byPassword) return { ok: false };
+  if (byPassword) {
+    var expected = PropertiesService.getScriptProperties().getProperty('PACK_RESET_PASSWORD');
+    if (!expected) return { ok: false, error: 'resetNotConfigured' };
+    if (password !== expected) return { ok: false, error: 'wrongPassword' };
+  }
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var ss = SpreadsheetApp.getActive();
+    var sheet = ss && ss.getSheetByName(packId);
+    if (!sheet || sheet.getName() !== packId) return { ok: false };
+    if (!byPassword) {
+      var hash = String(sheet.getRange(1, 5, 1, 1).getValues()[0][0] || '');
+      if (!/^[0-9a-f]{64}$/.test(hash) || hash !== tokenHash_(token)) return { ok: false };
+    }
+    ss.deleteSheet(sheet);
+    markPackScoresReset_(packId);
+    SpreadsheetApp.flush();
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function padRow_(row, width) {
   var copy = row.map(cellText_);
   while (copy.length < width) copy.push('');
@@ -321,10 +377,12 @@ function writeWordPack_(body) {
   if (findSheet_(title)) return { ok: false, error: 'packExists' };
   var sheet = ss.insertSheet(title);
   var mode = body.competition === true ? 'competition' : 'regular';
-  var grid = [padRow_([new Date().toISOString(), creator, mode, opensAt], width)];
+  var deleteToken = Utilities.getUuid();
+  if (width < 5) width = 5;
+  var grid = [padRow_([new Date().toISOString(), creator, mode, opensAt, tokenHash_(deleteToken)], width)];
   for (var r = 0; r < rows.length; r++) grid.push(padRow_(rows[r], width));
   sheet.getRange(1, 1, grid.length, width).setValues(grid);
-  return { ok: true, id: title };
+  return { ok: true, id: title, deleteToken: deleteToken };
 }
 
 function clipFeedback_(value) {

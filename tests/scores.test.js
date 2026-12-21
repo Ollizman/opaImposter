@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+const crypto = require('node:crypto');
 const source = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
 // Run the phone and Apps Script against the same in-memory spreadsheet. No network.
@@ -46,7 +47,12 @@ function game(resetPassword, clock = Date) {
     ['legacy', '2026-11-30', 'away', 'Olli', 3],
   ]);
   insertSheet('words_Winter', [['Snow', 'Ice', 'Ski']]);
-  const book = { insertSheet, getSheets: () => [...sheets.values()], getSheetByName: name => sheets.get(name) };
+  const book = {
+    insertSheet,
+    deleteSheet: sheet => sheets.delete(sheet.getName()),
+    getSheets: () => [...sheets.values()],
+    getSheetByName: name => sheets.get(name),
+  };
   let locked = false;
   const server = {
     Date: clock,
@@ -59,6 +65,13 @@ function game(resetPassword, clock = Date) {
       releaseLock() { locked = false; },
     }) },
     ContentService: { MimeType: {}, createTextOutput: text => ({ setMimeType: () => text }) },
+    Utilities: {
+      DigestAlgorithm: { SHA_256: 'SHA_256' },
+      Charset: { UTF_8: 'UTF_8' },
+      getUuid: () => crypto.randomUUID(),
+      computeDigest: (algorithm, value) => [...crypto.createHash('sha256').update(String(value), 'utf8').digest()]
+        .map(byte => byte > 127 ? byte - 256 : byte),
+    },
   };
   vm.runInNewContext(source('imposter_scores.gs'), server);
   const phone = {
@@ -200,6 +213,48 @@ test('a legacy pack adds all rounds independently of the 30-round history limit'
   assert.equal(board.packBoards.words_Winter.players[0].points, 16);
   assert.equal(board.players.olli.points, 19);
   assert.equal(board.history.length, 30);
+});
+
+test('only the creating phone can delete its pack, and overall scores stay', async () => {
+  const api = game();
+  const created = await api.sendWordPack({
+    name: 'Synttärit', creator: 'Test',
+    pairs: Array.from({ length: 5 }, (_, n) => ({ hint: 'Hint ' + n, words: ['Word ' + n] })),
+  });
+  assert.equal(typeof created.deleteToken, 'string');
+  const listed = JSON.parse(api.rawWords());
+  assert.equal(JSON.stringify(listed).includes(created.deleteToken), false);
+  assert.equal((await api.readWords()).some(pack => pack.id === created.id), true);
+  await api.send({ id: 'party', packId: created.id, scores: [{ name: 'A', points: 1.5 }] });
+  const before = await api.read();
+  assert.equal((await api.deleteWordPack(created.id, { token: 'wrong-token' })).ok, false);
+  assert.equal((await api.deleteWordPack('words_Winter', { token: created.deleteToken })).ok, false);
+  assert.equal((await api.readWords()).some(pack => pack.id === created.id), true);
+  assert.ok((await api.deleteWordPack(created.id, { token: created.deleteToken })).ok);
+  assert.equal((await api.readWords()).some(pack => pack.id === created.id), false);
+  const after = await api.read();
+  assert.deepEqual(after.players, before.players);
+  assert.deepEqual(after.history, before.history);
+  assert.equal(after.packBoards[created.id], undefined);
+});
+
+test('the pack reset password can delete a pack the phone did not create', async () => {
+  const password = 'test-password';
+  const api = game(password);
+  await api.send({ id: 'winter', packId: 'words_Winter', scores: [{ name: 'A', points: 1 }] });
+  const before = await api.read();
+  assert.equal((await api.deleteWordPack('words_Winter', { password: 'wrong' })).error, 'wrongPassword');
+  assert.equal((await api.deleteWordPack('words_Winter', {})).ok, false);
+  assert.equal((await api.readWords()).some(pack => pack.id === 'words_Winter'), true);
+  assert.ok((await api.deleteWordPack('words_Winter', { password })).ok);
+  assert.equal((await api.readWords()).some(pack => pack.id === 'words_Winter'), false);
+  const after = await api.read();
+  assert.deepEqual(after.players, before.players);
+  assert.deepEqual(after.history, before.history);
+  assert.equal(after.packBoards.words_Winter, undefined);
+  const bare = game(null);
+  assert.equal((await bare.deleteWordPack('words_Winter', { password })).error, 'resetNotConfigured');
+  assert.equal((await bare.readWords()).some(pack => pack.id === 'words_Winter'), true);
 });
 
 test('an older deployment cannot silently create an ordinary pack for a competition', async () => {
