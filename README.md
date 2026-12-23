@@ -37,7 +37,7 @@ Tulosruutu näyttää kierroksen ja tämän pelikerran pisteet. **Tulostaulu** n
 
 - **Kokonaispisteet** sisältää kaikki tallennetut kierrokset, myös kilpailujen uusinnat.
 - **Tavallinen sanapaketti:** pelaajan kaikki kyseisellä paketilla saamat pisteet lasketaan yhteen.
-- **Kilpailupaketti:** kunkin nimen uusin tulos jää voimaan, myös nolla. Saman pelikerran kierrokset lasketaan yhteen. Uusinta korvaa aiemman tuloksen. Tasapisteillä jaetaan sama sija. Pelin pituus on paketin asetus: yksi kierros per vihje, tai jokainen sana omana kierroksenaan. Jälkimmäisessä sama vihje voi palata uudella sanalla, kun kaikki vihjeet on ensin pelattu. Sama sana ei tule uudestaan, ja ruutu näyttää monesko sana on menossa. Pelaajan voi lisätä kierrosten välissä. Kun paketti on pelattu, sen voi pelata uudestaan.
+- **Kilpailupaketti:** kunkin nimen uusin tulos jää voimaan, myös nolla. Saman pelikerran kierrokset lasketaan yhteen. Uusinta korvaa aiemman tuloksen. Tasapisteillä jaetaan sama sija. Pelin pituus on paketin asetus: yksi kierros per vihje, tai jokainen sana omana kierroksenaan. Jälkimmäisessä sama vihje voi palata uudella sanalla, kun kaikki vihjeet on ensin pelattu. Sama sana ei tule uudestaan, ja ruutu näyttää monesko sana on menossa. Äänestyksen jälkeen ruutu näyttää, monesko kierros on menossa ja montako on jäljellä. Pelaajan voi lisätä kierrosten välissä. Kun paketti on pelattu, sen voi pelata uudestaan.
 
 Valitse sanapaketti tulostaululla ja napauta **Tyhjennä paketin tulostaulu**. Vahvista tyhjennys salasanalla. Kokonaispisteet, pelihistoria, muut tulostaulut ja paketin sanat säilyvät. Kilpailupaketissa jokaisen nimen seuraava tulos lasketaan taas ensimmäiseksi.
 

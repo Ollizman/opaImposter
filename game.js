@@ -634,6 +634,17 @@ function wordProgressNote() {
   return h('p', { class: 'progress' }, t('wordProgress', { n: progress.n, total: progress.total }));
 }
 
+function roundsLeftNote() {
+  const pack = state.wordPacks?.find((item) => item.id === (state.roundPackId || state.wordPackId));
+  const progress = competitionProgress(pack);
+  if (!progress || !state.roundPackId) return null;
+  return h('p', { class: 'progress' }, t('roundsLeft', {
+    n: progress.n,
+    total: progress.total,
+    left: Math.max(0, progress.total - progress.n),
+  }));
+}
+
 function canDeal() {
   return state.players.length >= 3 && !state.wordsPending && state.wordsStatus !== 'wordsReading' && Boolean(activePack());
 }
@@ -1856,7 +1867,7 @@ function renderGuess() {
   const team = state.imposterIds.length > 1;
   return screen('guess-screen',
     h('p', { class: 'brand' }, t('brand')),
-    wordProgressNote(),
+    roundsLeftNote(),
     snowScene('ready'),
     h('h1', { class: 'headline' }, t(team ? 'guessTeamTitle' : 'guessTitle')),
     revealImposters(),
@@ -1885,7 +1896,7 @@ function renderResult() {
   const winner = state.imposterIds.length > 1 ? 'impostersWin' : 'imposterWins';
   return screen(outcome.imposterWon ? 'result-screen escaped' : 'result-screen caught',
     h('p', { class: 'brand' }, t('brand')),
-    wordProgressNote(),
+    roundsLeftNote(),
     sceneMode ? snowScene(sceneMode) : null,
     h('h1', { class: outcome.imposterWon ? 'headline escaped' : 'headline caught' },
       t(outcome.imposterWon ? winner : 'playersWin')),
