@@ -7,6 +7,7 @@
   var BOARD_KEY = 'opa-imposter-board';
   var packScoring = false;
   var packScheduling = false;
+  var packWordPlay = false;
   var SHEET_URL = 'https://script.google.com/macros/s/AKfycbzV9LNb8e1xu_MRsmT6UptUILInpxa05NTSB83K3MQDNjFJt__yEaszFe1QGN-ULC0G/exec';
 
   function roundTenths(value) {
@@ -138,7 +139,7 @@
 
   function sendWordPack(pack) {
     // Older deployments would silently drop the competition mode or opening time.
-    if (pack && pack.competition && (!packScoring || (pack.opensAt && !packScheduling))) {
+    if (pack && pack.competition && (!packScoring || (pack.opensAt && !packScheduling) || (pack.playWords && !packWordPlay))) {
       return Promise.resolve({ ok: false, error: 'updateScoreScript' });
     }
     return send({
@@ -147,6 +148,7 @@
       creator: pack && pack.creator,
       competition: pack && pack.competition === true,
       opensAt: pack && pack.competition ? pack.opensAt : undefined,
+      playWords: pack && pack.competition && pack.playWords === true,
       pairs: pack && pack.pairs,
     });
   }
@@ -174,6 +176,7 @@
   function cleanPacks(data) {
     packScoring = Boolean(data && data.packScoring);
     packScheduling = Boolean(data && data.packScheduling);
+    packWordPlay = Boolean(data && data.packWordPlay);
     var packs = [];
     var list = data && data.packs;
     if (!Array.isArray(list)) return packs;
@@ -194,7 +197,11 @@
         if (words.length) categories.push({ hint: String(group.hint).trim(), words: words });
       });
       if (categories.length) {
-        packs.push({ id: item.id, label: item.label, competition: item.competition === true, categories: categories });
+        packs.push({
+          id: item.id, label: item.label, competition: item.competition === true,
+          playWords: item.competition === true && item.playWords === true,
+          categories: categories,
+        });
       }
     });
     return packs;

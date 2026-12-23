@@ -84,8 +84,10 @@
 
   // Unused hints come first. A hint returns with a different word only after
   // every hint that still has a word has been used. Words start over when none remain.
+  // Competition once-mode plays each hint once. Word mode plays each word once and stops.
   function drawWord(pack, memory, nextInt, options) {
     const once = Boolean(options && options.once);
+    const everyWord = Boolean(options && options.words);
     const entries = [];
     const seen = new Set();
     for (const group of pack) {
@@ -105,8 +107,11 @@
     const used = new Set(usedWords);
     const usedWordText = new Set(usedWords.map((key) => key.split('\n').slice(1).join('\n').trim().toLowerCase()));
     let fresh = entries.filter((entry) => !used.has(entry.key));
-    if (once) {
+    if (once && !everyWord) {
       fresh = fresh.filter((entry) => !usedHints.includes(entry.hint) && !usedWordText.has(entry.word.trim().toLowerCase()));
+      if (!fresh.length) return null;
+    } else if (once && everyWord) {
+      fresh = fresh.filter((entry) => !usedWordText.has(entry.word.trim().toLowerCase()));
       if (!fresh.length) return null;
     } else if (!fresh.length) {
       fresh = entries;
@@ -123,7 +128,7 @@
     }
     const pick = pool[nextInt(pool.length)];
     const words = usedWords.concat(pick.key);
-    const hints = once
+    const hints = once && !everyWord
       ? remembered.hints.filter((hint) => typeof hint === 'string').concat(pick.hint)
       : nextHints.concat(pick.hint);
     return {

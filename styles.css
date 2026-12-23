@@ -902,6 +902,21 @@ body::before {
 
 .competition-option .note { display: block; margin-top: 0.2rem; }
 
+.play-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.play-setting .btn {
+  width: auto;
+  min-height: 2.15rem;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
+
 .pack-list .pack-add {
   min-width: 2.8rem;
   padding: 0 0.75rem;

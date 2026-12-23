@@ -124,6 +124,35 @@ test('scheduled competition hides words and rejects scores until the exact serve
   assert.equal((await api.read()).packBoards[packId].players[0].points, 2);
 });
 
+test('a competition can store play of every word and read that length back', async () => {
+  const api = game();
+  await api.readWords();
+  const { id: packId } = await api.sendWordPack({
+    name: 'Sanat', creator: 'Test', competition: true, playWords: true,
+    pairs: Array.from({ length: 5 }, (_, n) => ({ hint: 'Hint ' + n, words: ['Word ' + n, 'Extra ' + n] })),
+  });
+  const pack = (await api.readWords()).find(item => item.id === packId);
+  assert.equal(pack.competition, true);
+  assert.equal(pack.playWords, true);
+  assert.equal(pack.categories.length, 5);
+  assert.equal(pack.categories[0].words.length, 2);
+  const plain = await api.sendWordPack({
+    name: 'Vihjeet', creator: 'Test', competition: true,
+    pairs: Array.from({ length: 5 }, (_, n) => ({ hint: 'Once ' + n, words: ['Only ' + n] })),
+  });
+  assert.equal((await api.readWords()).find(item => item.id === plain.id).playWords, false);
+});
+
+test('a deployment without word-play support cannot publish a competition that plays every word', async () => {
+  const phone = { window: {}, fetch: async (url, opts) => {
+    assert.equal(opts, undefined);
+    return { json: () => ({ packs: [], packScoring: true, packScheduling: true }) };
+  } };
+  vm.runInNewContext(source('sheet.js'), phone);
+  const result = await phone.window.ImposterSheet.sendWordPack({ competition: true, playWords: true });
+  assert.equal(result.error, 'updateScoreScript');
+});
+
 test('a deployment without scheduling support cannot publish a timed competition early', async () => {
   const phone = { window: {}, fetch: async (url, opts) => {
     assert.equal(opts, undefined);

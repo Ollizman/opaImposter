@@ -600,9 +600,26 @@ function usedHintCount(pack) {
   return (memory.hints || []).filter((hint) => hints.has(hint)).length;
 }
 
+function competitionRounds(pack) {
+  if (!pack?.categories?.length) return 0;
+  if (!pack.playWords) return pack.categories.length;
+  return pack.categories.reduce((sum, group) => sum + group.words.length, 0);
+}
+
+function usedCompetitionRounds(pack) {
+  if (!pack?.playWords) return usedHintCount(pack);
+  const keys = new Set();
+  pack.categories.forEach((group) => group.words.forEach((word) => keys.add(group.hint + '\n' + word)));
+  return (loadUsedWords(pack.id).words || []).filter((key) => keys.has(key)).length;
+}
+
 function competitionProgress(pack = activePack()) {
   if (!pack?.competition || !pack.categories?.length) return null;
-  return { n: usedHintCount(pack), total: pack.categories.length };
+  return { n: usedCompetitionRounds(pack), total: competitionRounds(pack) };
+}
+
+function competitionDoneText(pack) {
+  return t(pack?.playWords ? 'packDoneWords' : 'packDone', competitionProgress(pack));
 }
 
 function competitionDone(pack = activePack()) {
@@ -627,14 +644,19 @@ function startRound() {
   if (pack.competition) {
     const replay = competitionDone(pack);
     if (replay) forgetUsedWords(pack.id);
-    if (replay || !packPlayId(pack.id) || !usedHintCount(pack)) savePackPlay(pack.id, newPlayId());
+    if (replay || !packPlayId(pack.id) || !competitionProgress(pack).n) savePackPlay(pack.id, newPlayId());
   }
   state.roundPlayers = [];
   arrangePlayers();
   const packId = pack.id;
   state.roundPackId = packId;
   state.scoreStatus = '';
-  const pick = ImposterLogic.drawWord(pack.categories, loadUsedWords(packId), ImposterLogic.randomInt, pack.competition ? { once: true } : null);
+  const pick = ImposterLogic.drawWord(
+    pack.categories,
+    loadUsedWords(packId),
+    ImposterLogic.randomInt,
+    pack.competition ? { once: true, words: Boolean(pack.playWords) } : null,
+  );
   if (!pick) return;
   saveUsedWords(packId, pick.memory);
   const ids = state.players.map((player) => player.id);
@@ -1214,9 +1236,28 @@ function pairCountText() {
   return t('pairCount', { n: filledPairCount(), min: MIN_PAIRS });
 }
 
+function wordSetPlay() {
+  return state.wordSetPlay === 'words' ? 'words' : 'hint';
+}
+
+function wordSetLength() {
+  const pairs = (state.wordSetPairs || []).map((pair) => ({
+    hint: String(pair.hint || '').trim(),
+    words: hintWordList(pair).map((word) => String(word || '').trim()).filter(Boolean),
+  })).filter((pair) => pair.hint && pair.words.length);
+  if (wordSetPlay() === 'words') return pairs.reduce((sum, pair) => sum + pair.words.length, 0);
+  return pairs.length;
+}
+
+function playHelpText() {
+  return t(wordSetPlay() === 'words' ? 'playWordsHelp' : 'playHintHelp', { n: wordSetLength() });
+}
+
 function refreshWordSetApply() {
   const count = document.getElementById('pair-count');
   if (count) count.textContent = pairCountText();
+  const help = document.getElementById('play-help');
+  if (help) help.textContent = playHelpText();
   const button = document.getElementById('save-pack');
   if (button) button.disabled = state.wordSetSending || !wordSetReady();
   if (!state.wordSetStatus || state.wordSetStatus === 'sending') return;
@@ -1234,6 +1275,7 @@ function openWordSet() {
   if (!Array.isArray(state.wordSetPairs) || state.wordSetPairs.length < 1) {
     state.wordSetPairs = blankPairs();
   }
+  if (state.wordSetPlay !== 'words') state.wordSetPlay = 'hint';
   save();
   render();
 }
@@ -1290,7 +1332,7 @@ function saveWordSet() {
   state.wordSetSending = true;
   state.wordSetStatus = 'sending';
   render();
-  ImposterSheet.sendWordPack({ name, creator, pairs, competition, opensAt })
+  ImposterSheet.sendWordPack({ name, creator, pairs, competition, opensAt, playWords: competition && wordSetPlay() === 'words' })
     .then((result) => {
       if (state.phase !== 'word-set') return;
       state.wordSetSending = false;
@@ -1302,6 +1344,7 @@ function saveWordSet() {
         state.wordSetCreator = '';
         state.wordSetCompetition = false;
         state.wordSetOpensAt = '';
+        state.wordSetPlay = 'hint';
         state.wordSetPairs = blankPairs();
         state.wordSetStatus = '';
         if (!opensAt) state.wordPackId = result.id;
@@ -1374,7 +1417,7 @@ function wordField(pair, wordIndex, hintIndex) {
     placeholder: t('wordPlaceholder'),
     'aria-label': t('hintLabel') + ' ' + (hintIndex + 1) + ', ' + t('wordLabel').toLowerCase() + ' ' + (wordIndex + 1),
     autocomplete: 'off',
-    autocapitalize: 'words',
+    autocapitalize: 'sentences',
   });
   field.value = words[wordIndex] || '';
   field.addEventListener('input', () => {
@@ -1433,6 +1476,21 @@ function renderWordSet() {
         h('span', { id: 'competition-help', class: 'note' }, t('competitionHelp')),
       ),
     ),
+    state.wordSetCompetition ? h('div', { class: 'play-setting', role: 'group', 'aria-label': t('playLabel') },
+      h('span', { class: 'order-label' }, t('playLabel')),
+      [['hint', 'playHint'], ['words', 'playWords']].map(([mode, key]) => h('button', {
+        type: 'button',
+        class: mode === wordSetPlay() ? 'btn choice selected' : 'btn choice',
+        'aria-pressed': String(mode === wordSetPlay()),
+        disabled: state.wordSetSending,
+        onClick: act(() => {
+          state.wordSetPlay = mode;
+          state.wordSetStatus = '';
+          render();
+        }),
+      }, t(key))),
+    ) : null,
+    state.wordSetCompetition ? h('p', { id: 'play-help', class: 'note' }, playHelpText()) : null,
     state.wordSetCompetition ? h('label', { class: 'feedback-block' },
       h('span', { class: 'eyebrow' }, t('openingLabel')),
       h('input', {
@@ -1542,7 +1600,7 @@ function renderPackPicker() {
     ),
     selected?.competition && !selected.opensAt ? h('p', { class: 'note competition-note' }, t('competitionNotice')) : null,
     selected?.competition && !selected.opensAt && competitionProgress(selected)
-      ? h('p', { class: 'note' }, t(competitionDone(selected) ? 'packDone' : 'packProgress', competitionProgress(selected)))
+      ? h('p', { class: 'note' }, competitionDone(selected) ? competitionDoneText(selected) : t('packProgress', competitionProgress(selected)))
       : null,
     selected?.competition && !selected.opensAt && competitionDone(selected)
       ? h('p', { class: 'note' }, t('packReplay'))
@@ -1886,7 +1944,7 @@ function renderResultActions() {
   const pack = state.wordPacks?.find((item) => item.id === state.roundPackId);
   const done = competitionDone(pack);
   const more = h('div', { id: 'result-more', class: 'more-actions' },
-    done ? h('p', { class: 'note' }, t('packDone', competitionProgress(pack))) : null,
+    done ? h('p', { class: 'note' }, competitionDoneText(pack)) : null,
     h('button', { class: 'btn ghost', type: 'button', onClick: act(endGame) }, t('editPlayers')),
     linkRow(),
   );

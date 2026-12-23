@@ -36,7 +36,8 @@ function doGet(e) {
 
 // Tabs named words_yleinen, words_maantiede, and so on.
 // Row 1: A1 creation time, B1 creator, C1 scoring mode, D1 optional competition opening time,
-// E1 hash of the delete token returned once to the phone that created the pack.
+// E1 hash of the delete token returned once to the phone that created the pack,
+// F1 competition play: empty or hint for one round per hint, words for one round per word.
 // From row 2, column A is the hint and the following columns are the words.
 // A pack that still has the creator in A2, with no words on that row, is read from row 3.
 // An older tab that starts with a hint, or with a hint/vihje header, still reads as before.
@@ -64,10 +65,13 @@ function readWords_() {
       if (words.length) categories.push({ hint: hint, words: words });
     }
     if (categories.length) {
-      packs.push({ id: name, label: label, competition: isCompetition_(values[0]), categories: categories });
+      packs.push({
+        id: name, label: label, competition: isCompetition_(values[0]),
+        playWords: playsEveryWord_(values[0]), categories: categories,
+      });
     }
   }
-  return { packs: packs, packScoring: true, packScheduling: true, packPlay: true, serverTime: now };
+  return { packs: packs, packScoring: true, packScheduling: true, packPlay: true, packWordPlay: true, serverTime: now };
 }
 
 function rowWords_(row) {
@@ -86,6 +90,10 @@ function isCreatedAt_(value) {
 
 function isCompetition_(info) {
   return isCreatedAt_(info[0]) && info[2] === 'competition';
+}
+
+function playsEveryWord_(info) {
+  return isCompetition_(info) && String(info[5] || '') === 'words';
 }
 
 function openingTime_(info) {
@@ -366,9 +374,10 @@ function writeWordPack_(body) {
   if (findSheet_(title)) return { ok: false, error: 'packExists' };
   var sheet = ss.insertSheet(title);
   var mode = body.competition === true ? 'competition' : 'regular';
+  var play = body.competition === true && body.playWords === true ? 'words' : '';
   var deleteToken = Utilities.getUuid();
-  if (width < 5) width = 5;
-  var grid = [padRow_([new Date().toISOString(), creator, mode, opensAt, tokenHash_(deleteToken)], width)];
+  if (width < 6) width = 6;
+  var grid = [padRow_([new Date().toISOString(), creator, mode, opensAt, tokenHash_(deleteToken), play], width)];
   for (var r = 0; r < rows.length; r++) grid.push(padRow_(rows[r], width));
   sheet.getRange(1, 1, grid.length, width).setValues(grid);
   return { ok: true, id: title, deleteToken: deleteToken };

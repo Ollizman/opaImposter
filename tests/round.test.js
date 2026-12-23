@@ -180,3 +180,24 @@ test('a competition pack plays each hint once and never repeats a word', () => {
   const again = drawWord(pack, memory, () => 0);
   assert.equal(typeof again.word, 'string');
 });
+
+test('a competition can play every word, returning a hint only with a new word', () => {
+  const pack = [
+    { hint: 'Pää', words: ['Silmälasit', 'Lippis'] },
+    { hint: 'Mielipide', words: ['Korianteri', 'Ananas'] },
+    { hint: 'Talvi', words: ['Lumisota', 'Pulkkamäki'] },
+  ];
+  let memory = { words: [], hints: [] };
+  const seenHints = [];
+  const seenWords = [];
+  for (let i = 0; i < 6; i++) {
+    const pick = drawWord(pack, memory, () => 0, { once: true, words: true });
+    seenHints.push(pick.hint);
+    seenWords.push(pick.word);
+    memory = pick.memory;
+  }
+  assert.deepEqual(seenHints.slice(0, 3).sort(), ['Mielipide', 'Pää', 'Talvi']);
+  assert.deepEqual(seenHints.slice(3).sort(), ['Mielipide', 'Pää', 'Talvi']);
+  assert.equal(new Set(seenWords).size, 6);
+  assert.equal(drawWord(pack, memory, () => 0, { once: true, words: true }), null);
+});
