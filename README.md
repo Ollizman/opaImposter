@@ -6,22 +6,23 @@ Tavalliset pelaajat tietävät saman sanan. Imposterit näkevät vain vihjeen ja
 
 ## Näin pelaatte
 
-1. Valitkaa sanapaketti ja lisätkää pelaajat istumajärjestyksessä. Valitkaa Impostereiden määrä ja napauttakaa **Jaa kortit**. Kun pelaajia on 3–4, Impostereita on yksi. Jos pelaajia on 5–7, voitte valita 1–2 (oletus 1). Jos pelaajia on 8–10, voitte valita 1–3 (oletus 2).
+1. Valitkaa sanapaketti ja lisätkää kaikki pelaajat. Pelijärjestys muuttuu joka kierroksella asetuksen mukaan: **Yksi vasemmalle** (oletus) tai **Random**. Valitkaa Impostereiden määrä ja napauttakaa **Jaa kortit**. Kun pelaajia on 3–4, Impostereita on yksi. Jos pelaajia on 5–7, voitte valita 1–2 (oletus 1). Jos pelaajia on 8–10, voitte valita 1–3 (oletus 2).
 2. Kierrättäkää puhelinta. Jokainen katsoo vain oman korttinsa ja piilottaa sen ennen kuin antaa puhelimen eteenpäin. Tavallinen pelaaja näkee sanan ja vihjeen paikalla `***`. Imposter näkee vain vihjeen.
 3. Jokainen antaa vuorollaan yhden lyhyen vihjeen ääneen. Itse sanaa ei saa sanoa.
-4. LASKE ÄÄNET PELAAJALISTAN JÄRJESTYKSESSÄ. Ruutu kertoo, kuka äänestää. Paina **+** epäillyn kohdalla. **−** peruu viimeisen äänen ja palauttaa vuoron samalle äänestäjälle.
-5. Jos eniten ääniä saa tavallinen pelaaja, Imposterit voittavat heti. Kiinni jäänyt Imposter ei enää äänestä eikä häntä voi äänestää. Jatkakaa, kunnes kaikki Imposterit ovat jääneet kiinni tai joku pääsee pakoon.
-6. Jos kaikki Imposterit jäävät kiinni, he saavat vielä yhden yhteisen arvauksen ääneen. Merkitkää **Oikein** tai **Väärin**. Oikea arvaus pelastaa koko Imposter-joukkueen.
+4. Äänestäkää joko järjestyksessä tai samaan aikaan osoittamalla. Pistelaskua varten merkatkaa puhelimeen järjestyksessä, kuka äänesti ketäkin. Ruutu kertoo, kuka äänestää. Paina **+** epäillyn kohdalla. **−** peruu viimeisen äänen ja palauttaa vuoron samalle äänestäjälle.
+5. Äänestäkää Imposterit selville yksi kerrallaan. Jos eniten ääniä saa tavallinen pelaaja, Imposterit voittavat heti. Kiinni jäänyt Imposter ei enää äänestä eikä häntä voi äänestää. Jatkakaa, kunnes kaikki Imposterit ovat jääneet kiinni tai joku pääsee pakoon.
+6. Jos kaikki Imposterit jäävät kiinni, he saavat vielä yhden yhteisen arvauksen sanasta. Merkitkää **Oikein** tai **Väärin**. Jos arvaus menee täysin oikein, he pääsevät pakoon.
 
 Imposterit saavat saman vihjeen, mutta kortit eivät paljasta muita Impostereita. Jos kärjessä on tasapeli ja mukana on vähintään yksi Imposter, jäljellä olevat pelaajat äänestävät uudelleen kärkinimien kesken. Uusi tasapeli tai tasapeli ilman Imposteria tuo voiton Impostereille.
 
-Seuraavalla kierroksella pelaajajärjestys arvotaan niin, ettei sama pelaaja aloita kahdesti peräkkäin. Tulosruudun alareunan kahvasta voit avata pelaajien muokkauksen, tulostaulun ja palautteen.
+Seuraavalla kierroksella pelijärjestys muuttuu valitun asetuksen mukaan. **Random** arpoo järjestyksen niin, ettei sama pelaaja aloita kahdesti peräkkäin. **Yksi vasemmalle** siirtää aloittajan seuraavalle pelaajalle. Tulosruudun alareunan kahvasta voit avata pelaajien muokkauksen, tulostaulun ja palautteen.
 
 ## Pisteet ja tulostaulut
 
 Kun yhtä Imposteria kohti on neljä tavallista pelaajaa, kummankin roolin peruspisteet ovat 2. Jokainen ylimääräinen tavallinen pelaaja Imposteria kohti kasvattaa äänestäjän peruspisteitä 0,2:lla ja pienentää Imposterin peruspisteitä saman verran. Jos pelaajia on vähemmän, muutos on päinvastainen.
 
-- **Pako:** jokainen Imposter saa 110 % omista peruspisteistään. Oikein äänestänyt saa 50 % omistaan.
+- **Pako:** jokainen pakoon päässyt Imposter saa 110 % omista peruspisteistään. Oikein äänestänyt saa 50 % omistaan.
+- **Kiinni jäänyt, kun joukkue pakenee:** jos ainakin yksi Imposter jää kiinni mutta joku toinen pääsee pakoon, kiinni jäänyt saa 50 % peruspisteistään. Pakoon päässeet saavat tavallisen paon pisteet.
 - **Täydellinen pako:** paon yhteydessä ilman yhtäkään ääntä selvinnyt Imposter saa 125 % tavallisen paon 110 %:n sijaan. Myös ennen uusintaäänestystä saadut äänet estävät bonuksen.
 - **Oikea loppuarvaus:** Imposterit saavat 100 % ja oikein äänestäneet 75 %.
 - **Väärä loppuarvaus:** Imposterit saavat 0 % ja oikein äänestäneet 100 %.
@@ -36,7 +37,7 @@ Tulosruutu näyttää kierroksen ja tämän pelikerran pisteet. **Tulostaulu** n
 
 - **Kokonaispisteet** sisältää kaikki tallennetut kierrokset, myös kilpailujen uusinnat.
 - **Tavallinen sanapaketti:** pelaajan kaikki kyseisellä paketilla saamat pisteet lasketaan yhteen.
-- **Kilpailupaketti:** vain ensimmäinen kyseiselle paketille tallennettu tulos per nimi lasketaan, myös nolla. Uusinta ei korvaa aiempaa tulosta. Tasapisteillä jaetaan sama sija.
+- **Kilpailupaketti:** kunkin nimen uusin tulos jää voimaan, myös nolla. Saman pelikerran kierrokset lasketaan yhteen. Uusinta korvaa aiemman tuloksen. Tasapisteillä jaetaan sama sija. Pelin pituus on paketin vihjeiden määrä. Sama sana tai vihje ei tule uudestaan, ja ruutu näyttää monesko sana on menossa. Pelaajan voi lisätä kierrosten välissä. Kun paketti on pelattu, sen voi pelata uudestaan.
 
 Valitse sanapaketti tulostaululla ja napauta **Tyhjennä paketin tulostaulu**. Vahvista tyhjennys salasanalla. Kokonaispisteet, pelihistoria, muut tulostaulut ja paketin sanat säilyvät. Kilpailupaketissa jokaisen nimen seuraava tulos lasketaan taas ensimmäiseksi.
 
@@ -48,7 +49,7 @@ Valitse sanapaketti tulostaululla ja napauta **Tyhjennä paketin tulostaulu**. V
 4. Pyydä kaikkia porukoita avaamaan sama paketti. Käyttäkää eri nimimerkkejä myös eri porukoissa: `Olli` ja `olli` ovat sama pelaaja. Nimiä ei vahvisteta kirjautumalla.
 5. Avaa **Tulostaulu** ja valitse kisapaketti. Näet myös kunkin pelaajan ryhmäkoon. Pisteet lasketaan samoin kuin tavallisessa pelissä. Vertailu on helpointa, jos ryhmissä on yhtä monta tavallista pelaajaa Imposteria kohti.
 
-Uutta kilpailua varten kannattaa luoda uusi paketti omalla nimellä. Paketit ja tulokset ovat yhteisiä, joten vältä yksityisiä tietoja. Puhelin muistaa käytetyt sanat pakettikohtaisesti ja suosii uusia vihjeitä. Kun sanat loppuvat, paketti alkaa alusta.
+Uutta kilpailua varten kannattaa luoda uusi paketti omalla nimellä. Paketit ja tulokset ovat yhteisiä, joten vältä yksityisiä tietoja. Puhelin muistaa käytetyt sanat pakettikohtaisesti ja suosii uusia vihjeitä. Tavallisessa paketissa sanat alkavat alusta, kun ne loppuvat. Kilpailupaketin voi pelata uudestaan, ja uusin tulos korvaa aiemman.
 
 ## Kehitys ja julkaisu
 
@@ -65,5 +66,5 @@ Päivityksissä valitse **Deploy → Manage deployments → kynä → New versio
 Lisää tyhjennyssalasana Apps Scriptin kohdassa **Project Settings → Script Properties → Add script property**. Aseta nimeksi `PACK_RESET_PASSWORD` ja arvoksi haluamasi salasana. Tallenna asetus. Ilman salasanaa tyhjennys on estetty, eikä pakettia voi poistaa salasanalla. Luonut puhelin voi silti poistaa paketin omalla tunnisteellaan. Älä kirjoita salasanaa pelin tiedostoihin.
 
 - `words_`-välilehden ensimmäisellä rivillä ovat luontiaika (A1), tekijä (B1), pisteytystapa (C1: `regular` tai `competition`), kilpailun valinnainen avausaika (D1, ISO 8601 UTC-ajassa) ja poistotunnisteen tiiviste (E1). Puhelin tallentaa tunnisteen luonnin yhteydessä. Paketin poisto poistaa välilehden ja merkitsee paketin tulokset `reset`-tilaan, jolloin kokonaispisteet säilyvät. Poisto onnistuu luoneen puhelimen tunnisteella tai samalla salasanalla kuin tulostaulun tyhjennys. Vihjeet alkavat solusta A2, sanat solusta B2 oikealle. Vanhat paketit ilman pisteytystapaa ovat tavallisia.
-- `scores` on kaikkien tulostaulujen yhteinen lähde. Skripti lisää vanhojen viiden sarakkeen perään paketin tunnisteen (`packId`) ja tulostyypin (`packEntry`). `regular` lasketaan paketin yhteispisteisiin ja `competition` kilpailuun. Uusinnat (`repeat`) ja tyhjennetyn tulostaulun aiemmat tulokset (`reset`) lasketaan vain kokonaispisteisiin. Vanhat tulokset ilman pakettitietoa säilyvät kokonaispisteissä. Paketin tunniste on välilehden nimi, joten älä nimeä kilpailun välilehteä uudelleen kesken kilpailun.
+- `scores` on kaikkien tulostaulujen yhteinen lähde. Skripti lisää vanhojen viiden sarakkeen perään paketin tunnisteen (`packId`), tulostyypin (`packEntry`) ja kilpailun pelikerran tunnisteen (`playId`). `regular` lasketaan paketin yhteispisteisiin. Kilpailussa saman `playId`-tunnisteen kierrokset lasketaan yhteen, ja kunkin nimen uusin pelikerta jää paketin tulostaululle. Vanhat uusinnat (`repeat`) ja tyhjennetyn tulostaulun aiemmat tulokset (`reset`) lasketaan vain kokonaispisteisiin. Vanhat tulokset ilman pakettitietoa säilyvät kokonaispisteissä. Paketin tunniste on välilehden nimi, joten älä nimeä kilpailun välilehteä uudelleen kesken kilpailun.
 - `feedback` sisältää palautteet ja `improvement` kehitysideat lähettäjän nimineen.

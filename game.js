@@ -4,13 +4,13 @@ const ImposterLogic = window.ImposterLogic;
 const ImposterSheet = window.ImposterSheet;
 const STORAGE_KEY = 'opa-imposter-v2';
 const USED_WORDS_KEY = 'opa-imposter-used-words';
+const PACK_PLAY_KEY = 'opa-imposter-pack-play';
 const OWN_PACKS_KEY = 'opa-imposter-own-packs';
 const RULES_SEEN_KEY = 'opa-imposter-rules-seen';
 const MAX_PLAYERS = 10;
 const MIN_PAIRS = 5;
 const MAX_PAIRS = 40;
 const MAX_WORDS = 5;
-const ROUND_ORDER = 'random';
 const HINT_AUDIENCE = 'imposter';
 const LANGUAGE = 'fi';
 const PLAYING = new Set(['pass-card', 'tally', 'tally-tie', 'guess', 'result']);
@@ -39,6 +39,7 @@ function blank(players = [], nextId = 1) {
   return {
     phase: 'setup',
     players: players,
+    roundPlayers: [],
     nextId: nextId,
     imposterIds: [],
     preferredCount: null,
@@ -60,6 +61,7 @@ function blank(players = [], nextId = 1) {
     wordPackId: null,
     playedRound: false,
     orderTouched: false,
+    roundOrder: 'step',
   };
 }
 
@@ -87,6 +89,16 @@ function h(tag, props, ...kids) {
 
 function screen(className, ...nodes) {
   return h('main', { class: 'screen ' + className }, nodes);
+}
+
+function screenHead(title, onBack) {
+  return h('div', { class: 'screen-head' },
+    h('h1', { class: 'headline' }, title),
+    h('button', { class: 'btn ghost back', type: 'button', onClick: act(onBack) },
+      h('span', { 'aria-hidden': 'true' }, '←'),
+      t('back'),
+    ),
+  );
 }
 
 function mount(node) {
@@ -122,14 +134,18 @@ function joinNames(ids) {
   return new Intl.ListFormat(LANGUAGE).format(ids.map(nameOf));
 }
 
+function roundRoster() {
+  return state.roundPlayers?.length ? state.roundPlayers : state.players;
+}
+
 function requirePlayer() {
-  const player = state.players[state.cardIndex];
+  const player = roundRoster()[state.cardIndex];
   if (!player) throw new Error('player');
   return player;
 }
 
 function playerIds() {
-  return state.players.map((player) => player.id);
+  return roundRoster().map((player) => player.id);
 }
 
 function scoreKey(name) {
@@ -184,6 +200,7 @@ function snapshot() {
   return {
     phase: phase,
     players: state.players,
+    roundPlayers: playing ? roundRoster() : [],
     nextId: state.nextId,
     imposterIds: playing ? state.imposterIds : [],
     preferredCount: state.preferredCount,
@@ -201,6 +218,7 @@ function snapshot() {
     wordPackId: state.wordPackId || null,
     playedRound: Boolean(state.playedRound),
     orderTouched: Boolean(state.orderTouched),
+    roundOrder: roundOrder(),
   };
 }
 
@@ -272,6 +290,7 @@ function scoreState(data, keepRound) {
     preferredCount: data && [1, 2, 3].includes(data.preferredCount) ? data.preferredCount : null,
     playedRound: Boolean(data && data.playedRound),
     orderTouched: Boolean(data && data.orderTouched),
+    roundOrder: data && data.roundOrder === 'random' ? 'random' : 'step',
   };
 }
 
@@ -287,14 +306,17 @@ function applySaved(data) {
   const saved = data.imposterIds ? data : {
     ...data, imposterIds: [data.imposterId], ballots: (data.ballots || []).concat(data.tieBallots || []),
   };
+  const roundPlayers = normalizePlayers(data && data.roundPlayers);
+  const roster = roundPlayers.length ? roundPlayers : players;
   try {
-    validate(saved, players, phase);
+    validate(saved, roster, phase);
   } catch (err) {
     return Object.assign(fresh, scoreState(data, false));
   }
   return Object.assign({
     phase: phase,
     players: players,
+    roundPlayers: roster,
     nextId: fresh.nextId,
     imposterIds: saved.imposterIds.slice(),
     word: data.word,
@@ -321,6 +343,7 @@ function clearSecret() {
   const preferredCount = state.preferredCount;
   const playedRound = state.playedRound;
   const orderTouched = state.orderTouched;
+  const savedOrder = state.roundOrder;
   state = blank(players, nextId);
   state.lastKey = lastKey;
   state.sessionScores = sessionScores || {};
@@ -330,6 +353,7 @@ function clearSecret() {
   state.preferredCount = preferredCount;
   state.playedRound = playedRound;
   state.orderTouched = orderTouched;
+  state.roundOrder = savedOrder === 'random' ? 'random' : 'step';
 }
 
 function setupStatus() {
@@ -453,6 +477,35 @@ function forgetOwnPack(packId) {
   }
 }
 
+function packPlays() {
+  try {
+    const data = JSON.parse(localStorage.getItem(PACK_PLAY_KEY));
+    return data && typeof data === 'object' ? data : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function packPlayId(packId) {
+  const playId = packPlays()[packId];
+  return typeof playId === 'string' && playId ? playId : '';
+}
+
+function savePackPlay(packId, playId) {
+  try {
+    const data = packPlays();
+    if (playId) data[packId] = playId;
+    else delete data[packId];
+    localStorage.setItem(PACK_PLAY_KEY, JSON.stringify(data));
+  } catch (err) {
+    // The round still scores if the phone cannot store the play.
+  }
+}
+
+function newPlayId() {
+  return window.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2);
+}
+
 function forgetUsedWords(packId) {
   try {
     const raw = localStorage.getItem(USED_WORDS_KEY);
@@ -512,7 +565,7 @@ function refreshWords(background = false) {
         if (background) {
           if (!document.querySelector('dialog[open]')) {
             document.querySelector('.packs')?.replaceWith(renderPackPicker());
-            document.getElementById('deal').disabled = state.players.length < 3 || !activePack();
+            document.getElementById('deal').disabled = !canDeal();
           }
         } else render();
       } else if (state.phase === 'board' && !document.querySelector('dialog[open]')) render();
@@ -529,23 +582,63 @@ function refreshWords(background = false) {
     });
 }
 
+function roundOrder() {
+  return state.roundOrder === 'random' ? 'random' : 'step';
+}
+
 function arrangePlayers() {
   if (state.players.length < 2 || !state.playedRound || state.orderTouched) return;
-  const ids = ImposterLogic.nextOrder(playerIds(), ROUND_ORDER, ImposterLogic.randomInt);
+  const ids = ImposterLogic.nextOrder(playerIds(), roundOrder(), ImposterLogic.randomInt);
   const byId = new Map(state.players.map((player) => [player.id, player]));
   state.players = ids.map((id) => byId.get(id));
+}
+
+function usedHintCount(pack) {
+  if (!pack?.categories?.length) return 0;
+  const hints = new Set(pack.categories.map((group) => group.hint));
+  const memory = loadUsedWords(pack.id);
+  return (memory.hints || []).filter((hint) => hints.has(hint)).length;
+}
+
+function competitionProgress(pack = activePack()) {
+  if (!pack?.competition || !pack.categories?.length) return null;
+  return { n: usedHintCount(pack), total: pack.categories.length };
+}
+
+function competitionDone(pack = activePack()) {
+  const progress = competitionProgress(pack);
+  return Boolean(progress && progress.n >= progress.total);
+}
+
+function wordProgressNote() {
+  const pack = state.wordPacks?.find((item) => item.id === (state.roundPackId || state.wordPackId));
+  const progress = competitionProgress(pack);
+  if (!progress || !state.roundPackId) return null;
+  return h('p', { class: 'progress' }, t('wordProgress', { n: progress.n, total: progress.total }));
+}
+
+function canDeal() {
+  return state.players.length >= 3 && !state.wordsPending && state.wordsStatus !== 'wordsReading' && Boolean(activePack());
 }
 
 function startRound() {
   const pack = activePack();
   if (state.players.length < 3 || !pack) return;
+  if (pack.competition) {
+    const replay = competitionDone(pack);
+    if (replay) forgetUsedWords(pack.id);
+    if (replay || !packPlayId(pack.id) || !usedHintCount(pack)) savePackPlay(pack.id, newPlayId());
+  }
+  state.roundPlayers = [];
   arrangePlayers();
   const packId = pack.id;
   state.roundPackId = packId;
   state.scoreStatus = '';
-  const pick = ImposterLogic.drawWord(pack.categories, loadUsedWords(packId), ImposterLogic.randomInt);
+  const pick = ImposterLogic.drawWord(pack.categories, loadUsedWords(packId), ImposterLogic.randomInt, pack.competition ? { once: true } : null);
+  if (!pick) return;
   saveUsedWords(packId, pick.memory);
   const ids = state.players.map((player) => player.id);
+  state.roundPlayers = state.players.map((player) => ({ id: player.id, name: player.name }));
   state.imposterIds = ImposterLogic.shuffle(ids, ImposterLogic.randomInt).slice(0, imposterCount());
   state.word = pick.word;
   state.hint = pick.hint;
@@ -595,7 +688,7 @@ function hideCard() {
   if (state.phase !== 'card') return;
   state.cardIndex += 1;
   state.confirm = null;
-  if (state.cardIndex >= state.players.length) {
+  if (state.cardIndex >= roundRoster().length) {
     state.ballots = [];
     state.phase = 'tally';
   } else {
@@ -673,16 +766,19 @@ function awardRound() {
 }
 
 function roundRecord(imposterWon, roundPoints) {
-  return {
+  const round = {
     id: state.roundId,
     at: new Date().toISOString(),
     packId: state.roundPackId,
     imposterWon: Boolean(imposterWon),
-    scores: state.players.map((player) => ({
+    scores: roundRoster().map((player) => ({
       name: player.name,
       points: roundTenths(roundPoints[scoreKey(player.name)] || 0),
     })),
   };
+  const playId = packPlayId(state.roundPackId);
+  if (playId) round.playId = playId;
+  return round;
 }
 
 function postRound(round) {
@@ -700,6 +796,7 @@ function postRound(round) {
     .then((result) => {
       if (!result || !result.ok) return update('scoreFailed');
       if (round.packId && !Array.isArray(result.skipped)) return update('updateScoreScript');
+      if (round.playId && result.packPlay !== true) return update('updateScoreScript');
       if (result.skipped?.length) return update('totalOnly', result.skipped);
       update('');
     })
@@ -743,7 +840,7 @@ function refreshBoard() {
 }
 
 function progressLabel() {
-  return t('cardProgress', { n: state.cardIndex + 1, total: state.players.length });
+  return t('cardProgress', { n: state.cardIndex + 1, total: roundRoster().length });
 }
 
 function resultDetail(outcome) {
@@ -790,6 +887,23 @@ function renderRulesToggle() {
         h('span', null, t(rule)),
       )))
       : null,
+  );
+}
+
+function renderOrderPicker() {
+  const selected = roundOrder();
+  return h('div', { class: 'order-setting', role: 'group', 'aria-label': t('orderLabel') },
+    h('span', { class: 'order-label' }, t('orderLabel')),
+    [['step', 'orderStep'], ['random', 'orderRandom']].map(([mode, key]) => h('button', {
+      type: 'button',
+      class: mode === selected ? 'btn choice selected' : 'btn choice',
+      'aria-pressed': String(mode === selected),
+      onClick: act(() => {
+        state.roundOrder = mode;
+        save();
+        render();
+      }),
+    }, t(key))),
   );
 }
 
@@ -892,13 +1006,14 @@ function renderSetup() {
       class: state.formError ? 'status alert' : 'status',
       role: state.formError ? 'alert' : 'status',
     }, setupStatus()),
+    renderOrderPicker(),
     renderImposterPicker(),
     h('div', { class: 'actions' },
       h('button', {
         id: 'deal',
         class: 'btn primary',
         type: 'button',
-        disabled: state.players.length < 3 || state.wordsPending || state.wordsStatus === 'wordsReading' || !activePack(),
+        disabled: !canDeal(),
         onClick: act(startRound),
       }, t('deal')),
       linkRow(),
@@ -1037,7 +1152,7 @@ function renderFeedback() {
   });
   return screen('feedback-screen',
     h('p', { class: 'brand' }, t('brand')),
-    h('h1', { class: 'headline' }, t('feedbackTitle')),
+    screenHead(t('feedbackTitle'), closeFeedback),
     h('div', { class: 'pack-list' },
       feedbackKindButton('note', 'kindNote'),
       feedbackKindButton('idea', 'kindIdea'),
@@ -1061,7 +1176,6 @@ function renderFeedback() {
         disabled: state.feedbackSending,
         onClick: act(sendFeedback),
       }, t('send')),
-      h('button', { class: 'btn text', type: 'button', onClick: act(closeFeedback) }, t('back')),
     ),
   );
 }
@@ -1427,6 +1541,12 @@ function renderPackPicker() {
       }, '+'),
     ),
     selected?.competition && !selected.opensAt ? h('p', { class: 'note competition-note' }, t('competitionNotice')) : null,
+    selected?.competition && !selected.opensAt && competitionProgress(selected)
+      ? h('p', { class: 'note' }, t(competitionDone(selected) ? 'packDone' : 'packProgress', competitionProgress(selected)))
+      : null,
+    selected?.competition && !selected.opensAt && competitionDone(selected)
+      ? h('p', { class: 'note' }, t('packReplay'))
+      : null,
     selected?.id?.startsWith('words_') ? renderPackDelete(selected) : null,
   );
 }
@@ -1475,6 +1595,7 @@ function renderPackDelete(pack) {
     if (result?.ok) {
       forgetOwnPack(pack.id);
       forgetUsedWords(pack.id);
+      savePackPlay(pack.id, '');
       dialog.close();
       refreshWords();
       return;
@@ -1497,6 +1618,7 @@ function renderPass() {
     h('p', { class: 'brand' }, t('brand')),
     h('p', { class: 'eyebrow' }, t('passPhone')),
     h('h1', { class: 'pass-name', translate: 'no' }, player.name),
+    wordProgressNote(),
     h('p', { class: 'progress' }, progressLabel()),
     h('p', { class: 'note' }, t('lookOnly')),
     h('div', { class: 'actions' },
@@ -1516,7 +1638,7 @@ function renderCard() {
   }
   const player = requirePlayer();
   const isImposter = state.imposterIds.includes(player.id);
-  const last = state.cardIndex >= state.players.length - 1;
+  const last = state.cardIndex >= roundRoster().length - 1;
   const showHint = HINT_AUDIENCE === 'everyone' || isImposter;
   const secret = h('article', { class: isImposter ? 'secret-card is-imposter' : 'secret-card' },
     h('p', { class: 'eyebrow' }, t('hint')),
@@ -1534,6 +1656,7 @@ function renderCard() {
   );
   return screen('card-screen',
     h('p', { class: 'brand' }, t('brand')),
+    wordProgressNote(),
     secret,
     h('div', { class: 'actions' },
       h('button', { class: 'btn primary', type: 'button', onClick: act(hideCard) },
@@ -1555,6 +1678,7 @@ function renderCount() {
   const left = voters.length - choices.length;
   return screen('count-screen',
     h('p', { class: 'brand' }, t('brand')),
+    wordProgressNote(),
     state.imposterIds.length > 1
       ? h('p', { class: 'progress' }, t('voteStage', { n: caught.length + 1, total: state.imposterIds.length }))
       : null,
@@ -1674,6 +1798,7 @@ function renderGuess() {
   const team = state.imposterIds.length > 1;
   return screen('guess-screen',
     h('p', { class: 'brand' }, t('brand')),
+    wordProgressNote(),
     snowScene('ready'),
     h('h1', { class: 'headline' }, t(team ? 'guessTeamTitle' : 'guessTitle')),
     revealImposters(),
@@ -1702,6 +1827,7 @@ function renderResult() {
   const winner = state.imposterIds.length > 1 ? 'impostersWin' : 'imposterWins';
   return screen(outcome.imposterWon ? 'result-screen escaped' : 'result-screen caught',
     h('p', { class: 'brand' }, t('brand')),
+    wordProgressNote(),
     sceneMode ? snowScene(sceneMode) : null,
     h('h1', { class: outcome.imposterWon ? 'headline escaped' : 'headline caught' },
       t(outcome.imposterWon ? winner : 'playersWin')),
@@ -1724,8 +1850,43 @@ function renderResult() {
   );
 }
 
+function resultAddPlayer() {
+  if (state.players.length >= MAX_PLAYERS) return h('p', { class: 'note' }, t('fullTable'));
+  const input = h('input', {
+    type: 'text',
+    maxlength: '20',
+    placeholder: t('namePlaceholder'),
+    value: state.draft,
+    autocomplete: 'off',
+    autocapitalize: 'words',
+    spellcheck: 'false',
+    class: 'name-field',
+    'aria-label': t('nameLabel'),
+  });
+  input.addEventListener('input', () => {
+    state.draft = input.value;
+  });
+  const form = h('form', { class: 'add-row' },
+    input,
+    h('button', { class: 'btn primary add', type: 'submit' }, t('add')),
+  );
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    act(() => addPlayer(input.value))();
+    if (state.players.length < MAX_PLAYERS) document.querySelector('.name-field')?.focus();
+  });
+  return [
+    h('p', { class: 'note' }, t('addDuringGame')),
+    form,
+    state.formError ? h('p', { class: 'status alert', role: 'alert' }, t(state.formError)) : null,
+  ];
+}
+
 function renderResultActions() {
+  const pack = state.wordPacks?.find((item) => item.id === state.roundPackId);
+  const done = competitionDone(pack);
   const more = h('div', { id: 'result-more', class: 'more-actions' },
+    done ? h('p', { class: 'note' }, t('packDone', competitionProgress(pack))) : null,
     h('button', { class: 'btn ghost', type: 'button', onClick: act(endGame) }, t('editPlayers')),
     linkRow(),
   );
@@ -1739,10 +1900,12 @@ function renderResultActions() {
   const drawer = h('div', { class: 'actions actions-drawer' },
     handle,
     more,
-    h('button', { class: 'btn primary', type: 'button', onClick: act(startRound) }, t('nextRound')),
+    done
+      ? h('button', { class: 'btn primary', type: 'button', onClick: act(endGame) }, t('packFinished'))
+      : h('button', { class: 'btn primary', type: 'button', onClick: act(startRound) }, t('nextRound')),
   );
   bindResultDrawer(drawer, handle, more);
-  return drawer;
+  return [resultAddPlayer(), drawer];
 }
 
 function bindResultDrawer(drawer, handle, more) {
@@ -1821,7 +1984,7 @@ function bindResultDrawer(drawer, handle, more) {
 }
 
 function renderScoreboard(decisions) {
-  const rows = state.players.slice().sort((left, right) => {
+  const rows = roundRoster().slice().sort((left, right) => {
     const diff = sessionScore(right.name) - sessionScore(left.name);
     return diff || seatOf(left.id) - seatOf(right.id);
   });
@@ -1944,7 +2107,7 @@ function renderBoard() {
   let rank = 0;
   return screen('board-screen',
     h('p', { class: 'brand' }, t('brand')),
-    h('h1', { class: 'headline' }, t('leaderboard')),
+    screenHead(t('leaderboard'), endGame),
     packs ? boardPicker(packs, selected) : null,
     state.remoteBoard && !packs ? h('p', { class: 'status alert' }, t('updateScoreScript')) : null,
     h('p', { class: 'note' }, t(competition ? 'competitionBoardNote' : selected ? 'packBoardNote' : 'boardNote')),
@@ -1969,12 +2132,9 @@ function renderBoard() {
       h('p', { class: 'history-title' }, item.imposterWon ? t('gotAway') : t('caught')),
       h('p', { class: 'note' }, (item.scores || []).map((score) => score.name + ' +' + formatPoints(score.points)).join(' · ')),
     ))),
-    h('div', { class: 'actions' },
-      h('button', { class: 'btn primary', type: 'button', onClick: act(endGame) }, t('backPlayers')),
-      selected && leaders.length > 0 && !state.boardStatus && board.canResetPack
-        ? renderPackReset(selected)
-        : null,
-    ),
+    selected && leaders.length > 0 && !state.boardStatus && board.canResetPack
+      ? h('div', { class: 'actions' }, renderPackReset(selected))
+      : null,
   );
 }
 

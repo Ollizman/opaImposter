@@ -10,7 +10,7 @@
 // Saving this file does not change the /exec address until that new version is published.
 
 var SHEET_NAME = 'scores';
-var SCORE_HEADERS = ['roundId', 'at', 'result', 'name', 'points', 'packId', 'packEntry'];
+var SCORE_HEADERS = ['roundId', 'at', 'result', 'name', 'points', 'packId', 'packEntry', 'playId'];
 
 function sheet_() {
   var ss = SpreadsheetApp.getActive();
@@ -21,7 +21,9 @@ function sheet_() {
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(SCORE_HEADERS);
   } else if (sheet.getLastColumn() === 5) {
-    sheet.getRange(1, 6, 1, 2).setValues([SCORE_HEADERS.slice(5)]);
+    sheet.getRange(1, 6, 1, 3).setValues([SCORE_HEADERS.slice(5)]);
+  } else if (sheet.getLastColumn() === 7) {
+    sheet.getRange(1, 8, 1, 1).setValue(SCORE_HEADERS[7]);
   }
   return sheet;
 }
@@ -65,7 +67,7 @@ function readWords_() {
       packs.push({ id: name, label: label, competition: isCompetition_(values[0]), categories: categories });
     }
   }
-  return { packs: packs, packScoring: true, packScheduling: true, serverTime: now };
+  return { packs: packs, packScoring: true, packScheduling: true, packPlay: true, serverTime: now };
 }
 
 function rowWords_(row) {
@@ -154,8 +156,7 @@ function resetPackScores_(body) {
   }
 }
 
-// Reserve the first competition score for each name across all phones, including a zero.
-// Store the decision with the round so sorting the sheet cannot change it.
+// Keep every competition round. The pack board uses each name's latest play.
 function writeScores_(body) {
   var lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -167,18 +168,11 @@ function writeScores_(body) {
     var packId = String(body.packId || '');
     if (packId && packId !== 'builtin' && packId.indexOf('words_') !== 0) return { ok: false };
     var existing = sheet.getDataRange().getValues();
-    var entered = new Set();
-    var skipped = [];
     var duplicate = false;
     for (var i = 1; i < existing.length; i++) {
-      var row = existing[i];
-      if (String(row[0]) === id) {
-        duplicate = true;
-        if (row[6] === 'repeat') skipped.push(String(row[3]));
-      }
-      if (row[5] === packId && row[6] === 'competition') entered.add(playerKey_(row[3]));
+      if (String(existing[i][0]) === id) duplicate = true;
     }
-    if (duplicate) return { ok: true, duplicate: true, skipped: skipped };
+    if (duplicate) return { ok: true, duplicate: true, skipped: [], packPlay: true };
     var competition = false;
     if (packId && packId !== 'builtin') {
       var pack = SpreadsheetApp.getActive().getSheetByName(packId);
@@ -189,20 +183,15 @@ function writeScores_(body) {
     }
     var result = body.imposterWon ? 'away' : 'caught';
     var at = body.at || new Date().toISOString();
+    var playId = competition ? clipText_(body.playId, 80) : '';
     var rows = scores.map(function (score) {
       var name = String(score.name || '').trim().replace(/\s+/g, ' ');
-      var key = playerKey_(name);
-      var entry = packId ? 'regular' : '';
-      if (competition) {
-        entry = entered.has(key) ? 'repeat' : 'competition';
-        if (entry === 'repeat') skipped.push(name);
-        entered.add(key);
-      }
-      return [id, at, result, name, Number(score.points) || 0, packId, entry].map(cellText_);
+      var entry = packId ? (competition ? 'competition' : 'regular') : '';
+      return [id, at, result, name, Number(score.points) || 0, packId, entry, playId].map(cellText_);
     });
     sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, SCORE_HEADERS.length).setValues(rows);
     SpreadsheetApp.flush();
-    return { ok: true, skipped: skipped };
+    return { ok: true, skipped: [], packPlay: true };
   } finally {
     lock.releaseLock();
   }
@@ -422,12 +411,19 @@ function addPoints_(players, name, points) {
   return players[key];
 }
 
+function roundTime_(value) {
+  if (value instanceof Date) return value.getTime();
+  var parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 function readBoard_() {
   var values = sheet_().getDataRange().getValues();
   var rounds = Object.create(null);
   var order = [];
   var players = Object.create(null);
   var packBoards = Object.create(null);
+  var plays = Object.create(null);
   for (var i = 1; i < values.length; i++) {
     var id = String(values[i][0] || '');
     var name = String(values[i][3] || '');
@@ -448,19 +444,53 @@ function readBoard_() {
     var packId = values[i][5];
     var entry = values[i][6];
     if (!packId || entry === 'repeat' || entry === 'reset') continue;
-    if (!packBoards[packId]) {
-      packBoards[packId] = { competition: entry === 'competition', players: Object.create(null) };
+    if (entry === 'competition') {
+      if (!plays[packId]) plays[packId] = [];
+      plays[packId].push({
+        key: playerKey_(name),
+        name: name,
+        points: points,
+        playId: String(values[i][7] || '') || ('round:' + id),
+        at: roundTime_(at),
+        order: i,
+        roundId: id,
+      });
+      continue;
     }
-    var player = addPoints_(packBoards[packId].players, name, points);
-    if (entry === 'competition') player.roundId = id;
+    if (!packBoards[packId]) {
+      packBoards[packId] = { competition: false, players: Object.create(null) };
+    }
+    addPoints_(packBoards[packId].players, name, points);
   }
-  Object.keys(packBoards).forEach(function (packId) {
-    var board = packBoards[packId];
-    if (!board.competition) return;
-    Object.keys(board.players).forEach(function (key) {
-      var player = board.players[key];
-      if (rounds[player.roundId]) player.groupSize = rounds[player.roundId].scores.length;
+  Object.keys(plays).forEach(function (packId) {
+    var latest = Object.create(null);
+    var totals = Object.create(null);
+    plays[packId].forEach(function (row) {
+      var playKey = row.key + '\n' + row.playId;
+      if (!totals[playKey]) totals[playKey] = { name: row.name, points: 0, at: 0, order: 0, roundId: row.roundId };
+      var play = totals[playKey];
+      play.name = row.name;
+      play.points = Math.round((play.points + row.points) * 10) / 10;
+      if (row.at > play.at || (row.at === play.at && row.order >= play.order)) {
+        play.at = row.at;
+        play.order = row.order;
+        play.roundId = row.roundId;
+      }
+      var current = latest[row.key];
+      if (!current || play.at > current.at || (play.at === current.at && play.order >= current.order)) {
+        latest[row.key] = play;
+      }
     });
+    var boardPlayers = Object.create(null);
+    Object.keys(latest).forEach(function (key) {
+      var play = latest[key];
+      boardPlayers[key] = {
+        name: play.name,
+        points: play.points,
+        groupSize: rounds[play.roundId] ? rounds[play.roundId].scores.length : 0,
+      };
+    });
+    packBoards[packId] = { competition: true, players: boardPlayers };
   });
   return {
     players: players,

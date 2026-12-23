@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { imposterLimits, resolveVotes, scoreRound } = require('../logic.js');
+const { imposterLimits, resolveVotes, scoreRound, drawWord } = require('../logic.js');
 
 const seats = n => Array.from({ length: n }, (_, i) => i + 1);
 const votes = (n, id) => Array(n).fill(id);
@@ -98,12 +98,25 @@ test('a unanimous runoff gets the reduction even if the first ballot was split',
 test('only an imposter with zero votes across all stages gets the bonus', () => {
   const result = finish(8, [8, 7], [...votes(8, 8), ...votes(7, 2)]);
   assert.deepEqual(result.perfect, [7]);
-  assert.equal(result.points.get(8), 2.4);
+  assert.equal(result.points.get(8), 1.1);
   assert.equal(result.points.get(7), 2.8);
   assert.equal(result.points.get(1), 0.3);
   const earlierVote = finish(8, [8, 7], [7, ...votes(7, 8), ...votes(7, 2)]);
   assert.deepEqual(earlierVote.perfect, []);
+  assert.equal(earlierVote.points.get(8), 1.1);
   assert.equal(earlierVote.points.get(7), 2.4);
+});
+
+test('a caught imposter earns half the base when another imposter escapes', () => {
+  const twoCaught = finish(8, [6, 7, 8], [...votes(8, 8), ...votes(7, 7), ...votes(6, 2)]);
+  assert.deepEqual(twoCaught.caught, [8, 7]);
+  assert.equal(twoCaught.imposterWon, true);
+  assert.equal(twoCaught.points.get(8), 1.2);
+  assert.equal(twoCaught.points.get(7), 1.2);
+  assert.equal(twoCaught.points.get(6), 3.1);
+  const allCaught = finish(8, [7, 8], [...votes(8, 8), ...votes(7, 7)], 'yes');
+  assert.equal(allCaught.points.get(8), 2.2);
+  assert.equal(allCaught.points.get(7), 2.2);
 });
 
 test('runoff replaces the scoring vote but cannot restore a lost perfect escape', () => {
@@ -144,4 +157,26 @@ test('three stages preserve seating order, restrict runoff, then allow just one 
   assert.equal(points.get(3), 0.6); // Two unanimous catches, then a miss.
   assert.equal(points.get(2), 1.0); // Two unanimous catches and a correct runoff vote.
   for (const id of imposters) assert.equal(points.get(id), 2.5);
+});
+
+test('a competition pack plays each hint once and never repeats a word', () => {
+  const pack = [
+    { hint: 'Pää', words: ['Silmälasit', 'Lippis'] },
+    { hint: 'Mielipide', words: ['Korianteri'] },
+    { hint: 'Talvi', words: ['Lumisota'] },
+  ];
+  let memory = { words: [], hints: [] };
+  const seenHints = [];
+  const seenWords = [];
+  for (let i = 0; i < 3; i++) {
+    const pick = drawWord(pack, memory, () => 0, { once: true });
+    seenHints.push(pick.hint);
+    seenWords.push(pick.word);
+    memory = pick.memory;
+  }
+  assert.equal(new Set(seenHints).size, 3);
+  assert.equal(new Set(seenWords).size, 3);
+  assert.equal(drawWord(pack, memory, () => 0, { once: true }), null);
+  const again = drawWord(pack, memory, () => 0);
+  assert.equal(typeof again.word, 'string');
 });

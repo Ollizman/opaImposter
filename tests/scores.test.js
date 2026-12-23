@@ -136,7 +136,7 @@ test('a deployment without scheduling support cannot publish a timed competition
   assert.equal(result.error, 'updateScoreScript');
 });
 
-test('only the first score per name enters a competition; all rounds count overall', async () => {
+test('a competition keeps each name’s latest play and adds that play’s rounds', async () => {
   const api = game();
   const pack = {
     name: 'Joulu', creator: 'Tonttu', competition: true,
@@ -147,18 +147,27 @@ test('only the first score per name enters a competition; all rounds count overa
   const created = (await api.readWords()).find(item => item.id === packId);
   assert.equal(created.competition, true);
   assert.equal(created.categories.length, 5);
-  const first = { id: 'a', packId, scores: [{ name: 'Olli', points: 0 }, { name: 'A', points: 1 }, { name: 'B', points: 1 }] };
-  const next = { id: 'b', packId, scores: [{ name: ' OLLI ', points: 2 }, { name: 'C', points: 1 }, { name: 'D', points: 0 }] };
-  assert.ok((await api.send(first)).ok);
-  assert.deepEqual(Array.from((await api.send(next)).skipped), ['OLLI']);
+  const first = { id: 'a', packId, playId: 'play-1', at: '2026-12-23T10:00:00Z', scores: [{ name: 'Olli', points: 0 }, { name: 'A', points: 1 }, { name: 'B', points: 1 }] };
+  const next = { id: 'b', packId, playId: 'play-1', at: '2026-12-23T10:10:00Z', scores: [{ name: ' OLLI ', points: 2 }, { name: 'C', points: 1 }, { name: 'D', points: 0 }] };
+  const replay = { id: 'c', packId, playId: 'play-2', at: '2026-12-23T11:00:00Z', scores: [{ name: 'Olli', points: 1.5 }, { name: 'A', points: 0 }] };
+  assert.equal((await api.send(first)).packPlay, true);
+  assert.deepEqual(Array.from((await api.send(next)).skipped), []);
   assert.ok((await api.send(next)).duplicate);
-  const board = await api.read();
-  const players = board.packBoards[packId].players;
+  let board = await api.read();
+  let players = board.packBoards[packId].players;
   assert.equal(players.length, 5);
-  assert.equal(players.find(p => p.name === 'Olli').points, 0);
+  assert.equal(players.find(p => p.name === ' OLLI '.trim()).points, 2);
   assert.equal(players.find(p => p.name === 'C').groupSize, 3);
   assert.equal(board.players.olli.points, 5);
-  assert.equal(board.history.length, 3);
+  assert.ok((await api.send(replay)).ok);
+  board = await api.read();
+  players = board.packBoards[packId].players;
+  assert.equal(players.find(p => p.name === 'Olli').points, 1.5);
+  assert.equal(players.find(p => p.name === 'Olli').groupSize, 2);
+  assert.equal(players.find(p => p.name === 'B').points, 1);
+  assert.equal(players.find(p => p.name === 'C').points, 1);
+  assert.equal(board.players.olli.points, 6.5);
+  assert.equal(board.history.length, 4);
   assert.equal((await api.send({ clear: true })).ok, false);
   assert.deepEqual(await api.read(), board);
 });

@@ -84,7 +84,8 @@
 
   // Unused hints come first. A hint returns with a different word only after
   // every hint that still has a word has been used. Words start over when none remain.
-  function drawWord(pack, memory, nextInt) {
+  function drawWord(pack, memory, nextInt, options) {
+    const once = Boolean(options && options.once);
     const entries = [];
     const seen = new Set();
     for (const group of pack) {
@@ -102,8 +103,12 @@
     let usedWords = remembered.words.filter((key) => seen.has(key));
     let usedHints = remembered.hints.filter((hint) => typeof hint === 'string' && entries.some((entry) => entry.hint === hint));
     const used = new Set(usedWords);
+    const usedWordText = new Set(usedWords.map((key) => key.split('\n').slice(1).join('\n').trim().toLowerCase()));
     let fresh = entries.filter((entry) => !used.has(entry.key));
-    if (!fresh.length) {
+    if (once) {
+      fresh = fresh.filter((entry) => !usedHints.includes(entry.hint) && !usedWordText.has(entry.word.trim().toLowerCase()));
+      if (!fresh.length) return null;
+    } else if (!fresh.length) {
       fresh = entries;
       usedWords = [];
       usedHints = [];
@@ -118,12 +123,15 @@
     }
     const pick = pool[nextInt(pool.length)];
     const words = usedWords.concat(pick.key);
+    const hints = once
+      ? remembered.hints.filter((hint) => typeof hint === 'string').concat(pick.hint)
+      : nextHints.concat(pick.hint);
     return {
       hint: pick.hint,
       word: pick.word,
       key: pick.key,
       usedKeys: words,
-      memory: { words: words, hints: nextHints.concat(pick.hint) },
+      memory: { words: words, hints: hints },
     };
   }
 
@@ -224,7 +232,9 @@
     const points = new Map();
     for (const id of ids) {
       if (imposters.includes(id)) {
-        const rate = outcome.perfect.includes(id) ? 125 : imposterRate;
+        // A caught imposter keeps half the base when a teammate still escapes.
+        const partial = outcome.guessed === null && outcome.caught.includes(id);
+        const rate = partial ? 50 : outcome.perfect.includes(id) ? 125 : imposterRate;
         points.set(id, Math.round((20 * n - adjustment) * rate / (100 * n)) / 10);
       } else {
         let weightedHits = 0;
