@@ -71,7 +71,7 @@ function readWords_() {
       });
     }
   }
-  return { packs: packs, packScoring: true, packScheduling: true, packPlay: true, packWordPlay: true, serverTime: now };
+  return { packs: packs, packScoring: true, packScheduling: true, packPlay: true, packWordPlay: true, packDiscard: true, serverTime: now };
 }
 
 function rowWords_(row) {
@@ -119,6 +119,7 @@ function doPost(e) {
   try {
     var body = JSON.parse(e.postData.contents);
     if (body.resetPack === true) return json_(resetPackScores_(body));
+    if (body.discardPlay === true) return json_(discardPlay_(body));
     if (body.deletePack === true) return json_(deleteWordPack_(body));
     if (body.wordPack) return json_(writeWordPack_(body));
     if (body.feedback) return json_(writeFeedback_(body));
@@ -159,6 +160,32 @@ function resetPackScores_(body) {
       SpreadsheetApp.flush();
     }
     return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Drop one unfinished play from the pack board. Overall scores and history stay.
+function discardPlay_(body) {
+  var packId = String(body.packId || '');
+  var playId = clipText_(body.playId, 80);
+  if (!playId || packId.indexOf('words_') !== 0) return { ok: false };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var sheet = sheet_();
+    var values = sheet.getDataRange().getValues();
+    var cells = [];
+    for (var i = 1; i < values.length; i++) {
+      if (values[i][5] === packId && String(values[i][7] || '') === playId && values[i][6] === 'competition') {
+        cells.push('G' + (i + 1));
+      }
+    }
+    if (cells.length) {
+      sheet.getRangeList(cells).setValue('drop');
+      SpreadsheetApp.flush();
+    }
+    return { ok: true, packDiscard: true };
   } finally {
     lock.releaseLock();
   }
@@ -452,7 +479,7 @@ function readBoard_() {
     addPoints_(players, name, points);
     var packId = values[i][5];
     var entry = values[i][6];
-    if (!packId || entry === 'repeat' || entry === 'reset') continue;
+    if (!packId || entry === 'repeat' || entry === 'reset' || entry === 'drop') continue;
     if (entry === 'competition') {
       if (!plays[packId]) plays[packId] = [];
       plays[packId].push({

@@ -699,6 +699,66 @@ function endGame() {
   render();
 }
 
+function unfinishedCompetition() {
+  const packId = state.roundPackId;
+  const pack = state.wordPacks?.find((item) => item.id === packId);
+  if (!pack?.competition || competitionDone(pack) || !packPlayId(packId)) return null;
+  const scored = state.roundAwarded || competitionProgress(pack).n > 1;
+  return scored ? pack : null;
+}
+
+function requestEndGame() {
+  const pack = unfinishedCompetition();
+  if (!pack) {
+    endGame();
+    return;
+  }
+  askSavePlay(pack);
+}
+
+function closePlay(packId) {
+  forgetUsedWords(packId);
+  savePackPlay(packId, '');
+  endGame();
+}
+
+function askSavePlay(pack) {
+  const playId = packPlayId(pack.id);
+  const status = h('p', { class: 'status alert', role: 'status' });
+  const save = h('button', { class: 'btn primary', type: 'button' }, t('savePlay'));
+  const drop = h('button', { class: 'btn ghost', type: 'button' }, t('dropPlay'));
+  const cancel = h('button', { class: 'btn text', type: 'button' }, t('cancel'));
+  const dialog = h('dialog', { class: 'reset-dialog', 'aria-labelledby': 'save-play-title' },
+    h('h2', { id: 'save-play-title' }, t('savePlayTitle')),
+    h('p', { class: 'note' }, t('savePlayNote')),
+    status,
+    h('div', { class: 'actions' }, save, drop, cancel),
+  );
+  const close = () => dialog.close();
+  cancel.addEventListener('click', close);
+  dialog.addEventListener('close', () => dialog.remove());
+  save.addEventListener('click', () => {
+    close();
+    closePlay(pack.id);
+  });
+  drop.addEventListener('click', () => {
+    save.disabled = drop.disabled = cancel.disabled = true;
+    status.textContent = t('dropPending');
+    scoreWrite.then(() => ImposterSheet.send({ discardPlay: true, packId: pack.id, playId }))
+      .then((result) => {
+        if (!result || !result.ok || result.packDiscard !== true) throw new Error('drop');
+        close();
+        closePlay(pack.id);
+      })
+      .catch(() => {
+        save.disabled = drop.disabled = cancel.disabled = false;
+        status.textContent = t('dropFailed');
+      });
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function arm(name, fn) {
   if (state.confirm !== name) {
     state.confirm = name;
@@ -1695,7 +1755,7 @@ function renderPass() {
       h('button', {
         class: 'btn text',
         type: 'button',
-        onClick: act(() => arm('end', endGame)),
+        onClick: act(() => arm('end', requestEndGame)),
       }, state.confirm === 'end' ? t('endConfirm') : t('endGame')),
     ),
   );
@@ -1785,7 +1845,7 @@ function renderCount() {
       h('button', {
         class: 'btn text',
         type: 'button',
-        onClick: act(() => arm('end', endGame)),
+        onClick: act(() => arm('end', requestEndGame)),
       }, state.confirm === 'end' ? t('endConfirm') : t('endGame')),
     ),
   );
@@ -1956,7 +2016,7 @@ function renderResultActions() {
   const done = competitionDone(pack);
   const more = h('div', { id: 'result-more', class: 'more-actions' },
     done ? h('p', { class: 'note' }, competitionDoneText(pack)) : null,
-    h('button', { class: 'btn ghost', type: 'button', onClick: act(endGame) }, t('editPlayers')),
+    h('button', { class: 'btn ghost', type: 'button', onClick: act(requestEndGame) }, t('editPlayers')),
     linkRow(),
   );
   const handle = h('button', {
@@ -1970,7 +2030,7 @@ function renderResultActions() {
     handle,
     more,
     done
-      ? h('button', { class: 'btn primary', type: 'button', onClick: act(endGame) }, t('packFinished'))
+      ? h('button', { class: 'btn primary', type: 'button', onClick: act(requestEndGame) }, t('packFinished'))
       : h('button', { class: 'btn primary', type: 'button', onClick: act(startRound) }, t('nextRound')),
   );
   bindResultDrawer(drawer, handle, more);
@@ -2176,7 +2236,7 @@ function renderBoard() {
   let rank = 0;
   return screen('board-screen',
     h('p', { class: 'brand' }, t('brand')),
-    screenHead(t('leaderboard'), endGame),
+    screenHead(t('leaderboard'), requestEndGame),
     packs ? boardPicker(packs, selected) : null,
     state.remoteBoard && !packs ? h('p', { class: 'status alert' }, t('updateScoreScript')) : null,
     h('p', { class: 'note' }, t(competition ? 'competitionBoardNote' : selected ? 'packBoardNote' : 'boardNote')),
@@ -2213,7 +2273,7 @@ function renderError() {
     h('h1', { class: 'headline' }, t('broke')),
     h('p', { class: 'note' }, t('roundProblem')),
     h('div', { class: 'actions' },
-      h('button', { class: 'btn primary', type: 'button', onClick: act(endGame) }, t('endGame')),
+      h('button', { class: 'btn primary', type: 'button', onClick: act(requestEndGame) }, t('endGame')),
     ),
   );
 }

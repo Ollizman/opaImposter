@@ -165,6 +165,24 @@ test('a deployment without scheduling support cannot publish a timed competition
   assert.equal(result.error, 'updateScoreScript');
 });
 
+test('discarding an unfinished competition play restores each name’s previous score', async () => {
+  const api = game();
+  await api.readWords();
+  const { id: packId } = await api.sendWordPack({
+    name: 'Kesken', creator: 'Test', competition: true,
+    pairs: Array.from({ length: 5 }, (_, n) => ({ hint: 'Hint ' + n, words: ['Word ' + n] })),
+  });
+  await api.send({ id: 'old', packId, playId: 'play-1', scores: [{ name: 'A', points: 2 }, { name: 'B', points: 1 }] });
+  await api.send({ id: 'new', packId, playId: 'play-2', scores: [{ name: 'A', points: 4 }, { name: 'B', points: 0 }] });
+  assert.equal((await api.read()).packBoards[packId].players.find(player => player.name === 'A').points, 4);
+  const discarded = await api.send({ discardPlay: true, packId, playId: 'play-2' });
+  assert.equal(discarded.packDiscard, true);
+  const board = await api.read();
+  assert.equal(board.packBoards[packId].players.find(player => player.name === 'A').points, 2);
+  assert.equal(board.packBoards[packId].players.find(player => player.name === 'B').points, 1);
+  assert.equal(board.players.a.points, 6);
+});
+
 test('a competition keeps each name’s latest play and adds that play’s rounds', async () => {
   const api = game();
   const pack = {
