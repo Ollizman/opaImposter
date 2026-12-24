@@ -3,6 +3,7 @@
 const ImposterLogic = window.ImposterLogic;
 const ImposterSheet = window.ImposterSheet;
 const STORAGE_KEY = 'opa-imposter-v2';
+const PACK_GAME_KEY = 'opa-imposter-pack-games';
 const USED_WORDS_KEY = 'opa-imposter-used-words';
 const PACK_PLAY_KEY = 'opa-imposter-pack-play';
 const OWN_PACKS_KEY = 'opa-imposter-own-packs';
@@ -223,16 +224,72 @@ function snapshot() {
   };
 }
 
-function save() {
+function packMemoryId() {
+  return state.roundPackId || state.wordPackId || 'builtin';
+}
+
+function readPackGames() {
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot()));
+    const data = JSON.parse(localStorage.getItem(PACK_GAME_KEY));
+    if (!data || typeof data !== 'object') return { active: null, games: {} };
+    const games = data.games && typeof data.games === 'object' ? data.games : {};
+    return { active: typeof data.active === 'string' ? data.active : null, games };
+  } catch (err) {
+    return { active: null, games: {} };
+  }
+}
+
+function writePackGames(store) {
+  localStorage.setItem(PACK_GAME_KEY, JSON.stringify(store));
+}
+
+function packHasGame(data) {
+  if (!data || typeof data !== 'object') return false;
+  if (Array.isArray(data.players) && data.players.length) return true;
+  if (data.playedRound) return true;
+  return Boolean(data.phase && data.phase !== 'setup' && data.phase !== 'board');
+}
+
+function readPackGame(packId) {
+  const game = readPackGames().games[packId];
+  return game && typeof game === 'object' ? game : null;
+}
+
+function forgetPackGame(packId) {
+  try {
+    const store = readPackGames();
+    delete store.games[packId];
+    if (store.active === packId) store.active = null;
+    writePackGames(store);
+  } catch (err) {
+    // A missing save only means the next visit starts a new game.
+  }
+}
+
+function save() {
+  const data = snapshot();
+  const packId = packMemoryId();
+  data.playId = packPlayId(packId);
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch (err) {
     // The round still runs if the browser blocks storage.
+  }
+  try {
+    const store = readPackGames();
+    store.active = packId;
+    store.games[packId] = data;
+    writePackGames(store);
+  } catch (err) {
+    // The round still runs if the phone cannot keep the pack save.
   }
 }
 
 function loadRaw() {
   try {
+    const store = readPackGames();
+    const local = store.active && store.games[store.active];
+    if (local && typeof local === 'object') return local;
     const raw = sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const data = JSON.parse(raw);
@@ -524,10 +581,70 @@ function forgetUsedWords(packId) {
 
 function choosePack(id) {
   const pack = state.wordPacks?.find(item => item.id === id);
-  if (!pack) return;
+  if (!pack || id === state.wordPackId) return;
+  save();
+  const saved = readPackGame(id);
+  if (packHasGame(saved)) {
+    askResumePack(pack, saved);
+    return;
+  }
+  openFreshPack(id, state.players, state.nextId);
+}
+
+function openFreshPack(id, players, nextId) {
+  const wordPacks = state.wordPacks;
+  const wordsStatus = state.wordsStatus;
+  const savedOrder = state.roundOrder;
+  state = blank(normalizePlayers(players), nextPlayerId(normalizePlayers(players), nextId));
+  state.wordPacks = wordPacks;
+  state.wordsStatus = wordsStatus;
+  state.roundOrder = savedOrder === 'random' ? 'random' : 'step';
   state.wordPackId = id;
   save();
   render();
+}
+
+function resumePack(saved) {
+  const wordPacks = state.wordPacks;
+  const wordsStatus = state.wordsStatus;
+  state = applySaved(saved);
+  state.wordPacks = wordPacks;
+  state.wordsStatus = wordsStatus;
+  if (typeof saved.playId === 'string' && saved.playId && state.wordPackId) savePackPlay(state.wordPackId, saved.playId);
+  save();
+  render();
+}
+
+function startNewPackGame(id) {
+  const saved = readPackGame(id);
+  forgetPackGame(id);
+  forgetUsedWords(id);
+  savePackPlay(id, '');
+  openFreshPack(id, saved?.players || state.players, saved?.nextId || state.nextId);
+}
+
+function askResumePack(pack, saved) {
+  const resume = h('button', { class: 'btn primary', type: 'button' }, t('resumeGame'));
+  const fresh = h('button', { class: 'btn ghost', type: 'button' }, t('newGame'));
+  const cancel = h('button', { class: 'btn text', type: 'button' }, t('cancel'));
+  const dialog = h('dialog', { class: 'reset-dialog', 'aria-labelledby': 'resume-pack-title' },
+    h('h2', { id: 'resume-pack-title' }, t('resumeTitle')),
+    h('p', { class: 'note' }, t('resumeNote', { name: pack.label })),
+    h('div', { class: 'actions' }, resume, fresh, cancel),
+  );
+  const close = () => dialog.close();
+  cancel.addEventListener('click', close);
+  dialog.addEventListener('close', () => dialog.remove());
+  resume.addEventListener('click', () => {
+    close();
+    resumePack(saved);
+  });
+  fresh.addEventListener('click', () => {
+    close();
+    startNewPackGame(pack.id);
+  });
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 function ensureWords() {
@@ -572,7 +689,7 @@ function refreshWords(background = false) {
             document.getElementById('deal').disabled = !canDeal();
           }
         } else render();
-      } else if (state.phase === 'board' && !document.querySelector('dialog[open]')) render();
+      } else if ((state.phase === 'board' || state.roundPackId) && !document.querySelector('dialog[open]')) render();
     })
     .catch(() => {
       if (request !== wordsRequest) return;
@@ -1118,6 +1235,9 @@ function renderSetup() {
         disabled: !canDeal(),
         onClick: act(startRound),
       }, t('deal')),
+      packHasGame(readPackGame(state.wordPackId || 'builtin'))
+        ? h('button', { class: 'btn text', type: 'button', onClick: act(() => startNewPackGame(state.wordPackId || 'builtin')) }, t('newGame'))
+        : null,
       linkRow(),
     ),
   );
@@ -1733,6 +1853,7 @@ function renderPackDelete(pack) {
     if (result?.ok) {
       forgetOwnPack(pack.id);
       forgetUsedWords(pack.id);
+      forgetPackGame(pack.id);
       savePackPlay(pack.id, '');
       dialog.close();
       refreshWords();
@@ -2327,6 +2448,10 @@ function boot() {
   document.documentElement.lang = LANGUAGE;
   const saved = loadRaw();
   if (saved) state = applySaved(saved);
+  if (saved && typeof saved.playId === 'string' && saved.playId && state.wordPackId) {
+    savePackPlay(state.wordPackId, saved.playId);
+  }
+  if (saved) save();
   if (state.phase === 'board') state.boardStatus = 'readingSheet';
   render();
   if (state.phase === 'board') refreshBoard();
