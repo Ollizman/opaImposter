@@ -7,9 +7,9 @@ Tavalliset pelaajat tietävät saman sanan. Imposterit näkevät vain vihjeen ja
 ## Näin pelaatte
 
 1. Valitkaa sanapaketti ja lisätkää kaikki pelaajat. Pelijärjestys muuttuu joka kierroksella asetuksen mukaan: **Yksi vasemmalle** (oletus) tai **Random**. Valitkaa Impostereiden määrä ja napauttakaa **Jaa kortit**. Kun pelaajia on 3–4, Impostereita on yksi. Jos pelaajia on 5–7, voitte valita 1–2 (oletus 1). Jos pelaajia on 8–10, voitte valita 1–3 (oletus 2).
-2. Kierrättäkää puhelinta. Jokainen katsoo vain oman korttinsa ja piilottaa sen ennen kuin antaa puhelimen eteenpäin. Tavallinen pelaaja näkee sanan ja vihjeen paikalla `***`. Imposter näkee vain vihjeen.
+2. Kierrättäkää puhelinta. Jokainen katsoo vain oman korttinsa ja piilottaa sen ennen kuin antaa puhelimen eteenpäin. Tavallinen pelaaja näkee vain sanan. Imposter näkee vihjeen ja tekstin **Olet Imposter**.
 3. Jokainen antaa vuorollaan yhden lyhyen vihjeen ääneen. Itse sanaa ei saa sanoa.
-4. Äänestäkää joko järjestyksessä tai samaan aikaan osoittamalla. Pistelaskua varten merkatkaa puhelimeen järjestyksessä, kuka äänesti ketäkin. Ruutu kertoo, kuka äänestää. Paina **+** epäillyn kohdalla. **−** peruu viimeisen äänen ja palauttaa vuoron samalle äänestäjälle.
+4. Äänestäkää joko järjestyksessä tai samaan aikaan osoittamalla. Pistelaskua varten merkatkaa puhelimeen järjestyksessä, kuka äänesti ketäkin. Ruutu kertoo, kuka äänestää, ja äänestäjän nimi korostuu listasta. Paina **+** epäillyn kohdalla. **−** peruu viimeisen äänen ja palauttaa vuoron samalle äänestäjälle.
 5. Äänestäkää Imposterit selville yksi kerrallaan. Jos eniten ääniä saa tavallinen pelaaja, Imposterit voittavat heti. Kiinni jäänyt Imposter ei enää äänestä eikä häntä voi äänestää. Jatkakaa, kunnes kaikki Imposterit ovat jääneet kiinni tai joku pääsee pakoon.
 6. Jos kaikki Imposterit jäävät kiinni, he saavat vielä yhden yhteisen arvauksen sanasta. Merkitkää **Oikein** tai **Väärin**. Jos arvaus menee täysin oikein, he pääsevät pakoon.
 
@@ -33,7 +33,7 @@ Väärästä äänestä ei saa pisteitä. Jos äänestyksiä on useita, ne paina
 
 Esimerkiksi seitsemällä pelaajalla ja yhdellä Imposterilla täydellinen pako tuo 2,0 pistettä ja tavallinen pako 1,8. Oikeasta loppuarvauksesta Imposter saa 1,6 pistettä ja oikein äänestäneet 1,8 pistettä kukin (yksimielisinä 1,4). Väärällä arvauksella oikein äänestäneet saavat 2,4 pistettä kukin (yksimielisinä 1,8).
 
-Tulosruutu näyttää kierroksen ja tämän pelikerran pisteet. **Tulostaulu** näyttää eri puhelimilla pelattujen kierrosten tulokset:
+Tulosruutu näyttää ensin äänet ja niiden alla kierroksen sekä tämän pelikerran pisteet. Kun samassa sessiossa aloitetaan kilpailupaketti toisen paketin jälkeen, pelikerran paikalliset pisteet alkavat nollasta. **Tulostaulu** näyttää eri puhelimilla pelattujen kierrosten tulokset:
 
 - **Kokonaispisteet** sisältää kaikki tallennetut kierrokset, myös kilpailujen uusinnat.
 - **Tavallinen sanapaketti:** pelaajan kaikki kyseisellä paketilla saamat pisteet lasketaan yhteen.

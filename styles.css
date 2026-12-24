@@ -479,6 +479,16 @@ body::before {
   font-size: 1.2rem;
 }
 
+.counter.is-voting {
+  background: #3a2c1c;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.counter.is-voting .who {
+  color: var(--accent);
+  font-weight: 700;
+}
+
 .pts {
   flex: none;
   color: var(--accent);
@@ -595,6 +605,12 @@ body::before {
   letter-spacing: 0.14em;
   text-transform: uppercase;
   transform: rotate(-6deg);
+}
+
+.stamp.you-are {
+  letter-spacing: 0.04em;
+  text-transform: none;
+  font-size: clamp(1.35rem, 7vw, 1.7rem);
 }
 
 .stamp.perfect {

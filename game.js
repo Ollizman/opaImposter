@@ -11,7 +11,6 @@ const MAX_PLAYERS = 10;
 const MIN_PAIRS = 5;
 const MAX_PAIRS = 40;
 const MAX_WORDS = 5;
-const HINT_AUDIENCE = 'imposter';
 const LANGUAGE = 'fi';
 const PLAYING = new Set(['pass-card', 'tally', 'tally-tie', 'guess', 'result']);
 const RULES = ['rule1', 'rule2', 'rule3', 'rule4', 'rule5'];
@@ -54,6 +53,7 @@ function blank(players = [], nextId = 1) {
     draft: '',
     formError: '',
     sessionScores: Object.create(null),
+    sessionPackId: null,
     roundPoints: {},
     roundAwarded: false,
     roundId: null,
@@ -211,6 +211,7 @@ function snapshot() {
     ballots: playing ? state.ballots : [],
     wordGuess: playing && (state.wordGuess === 'yes' || state.wordGuess === 'no') ? state.wordGuess : '',
     sessionScores: state.sessionScores,
+    sessionPackId: state.sessionPackId || null,
     roundPoints: playing ? state.roundPoints : {},
     roundAwarded: playing ? state.roundAwarded : false,
     roundId: playing ? state.roundId : null,
@@ -282,6 +283,7 @@ function validate(data, players, phase) {
 function scoreState(data, keepRound) {
   return {
     sessionScores: cleanScoreMap(data && data.sessionScores),
+    sessionPackId: data && typeof data.sessionPackId === 'string' ? data.sessionPackId : null,
     roundPoints: keepRound ? cleanScoreMap(data && data.roundPoints) : {},
     roundAwarded: Boolean(keepRound && data && data.roundAwarded),
     roundId: keepRound && data && typeof data.roundId === 'string' ? data.roundId : null,
@@ -337,6 +339,7 @@ function clearSecret() {
   const nextId = state.nextId;
   const lastKey = state.lastKey;
   const sessionScores = state.sessionScores;
+  const sessionPackId = state.sessionPackId;
   const wordPackId = state.wordPackId;
   const wordPacks = state.wordPacks;
   const wordsStatus = state.wordsStatus;
@@ -347,6 +350,7 @@ function clearSecret() {
   state = blank(players, nextId);
   state.lastKey = lastKey;
   state.sessionScores = sessionScores || {};
+  state.sessionPackId = sessionPackId || null;
   state.wordPackId = wordPackId;
   state.wordPacks = wordPacks;
   state.wordsStatus = wordsStatus;
@@ -669,6 +673,10 @@ function startRound() {
     pack.competition ? { once: true, words: Boolean(pack.playWords) } : null,
   );
   if (!pick) return;
+  if (pack.competition && state.sessionPackId !== pack.id) {
+    state.sessionScores = Object.create(null);
+    state.sessionPackId = pack.id;
+  }
   saveUsedWords(packId, pick.memory);
   const ids = state.players.map((player) => player.id);
   state.roundPlayers = state.players.map((player) => ({ id: player.id, name: player.name }));
@@ -850,6 +858,7 @@ function awardRound() {
     roundPoints[key] = gained;
     state.sessionScores[key] = roundTenths((state.sessionScores[key] || 0) + gained);
   });
+  state.sessionPackId = state.roundPackId || state.sessionPackId;
   state.roundPoints = roundPoints;
   state.roundAwarded = true;
   if (!state.roundId) state.roundId = String(Date.now());
@@ -1768,16 +1777,11 @@ function renderCard() {
   const player = requirePlayer();
   const isImposter = state.imposterIds.includes(player.id);
   const last = state.cardIndex >= roundRoster().length - 1;
-  const showHint = HINT_AUDIENCE === 'everyone' || isImposter;
   const secret = h('article', { class: isImposter ? 'secret-card is-imposter' : 'secret-card' },
-    h('p', { class: 'eyebrow' }, t('hint')),
-    h('p', {
-      class: showHint ? 'hint' : 'hint is-masked',
-      translate: 'no',
-      'aria-label': showHint ? null : t('hintHidden'),
-    }, showHint ? state.hint : '***'),
+    isImposter ? h('p', { class: 'eyebrow' }, t('hint')) : null,
+    isImposter ? h('p', { class: 'hint', translate: 'no' }, state.hint) : null,
     isImposter
-      ? h('p', { class: 'stamp' }, t('brand'))
+      ? h('p', { class: 'stamp you-are' }, t('youAreImposter'))
       : h('p', { class: 'word', translate: 'no' }, state.word),
     h('p', { class: 'note' }, isImposter
       ? t('imposterNote')
@@ -1802,7 +1806,8 @@ function votesLeftLabel(left) {
 function renderCount() {
   const tie = state.phase === 'tally-tie';
   const { candidates: ids, voters, choices, counts, caught } = currentOutcome();
-  const voter = nameOf(voters[choices.length]);
+  const voterId = voters[choices.length];
+  const voter = nameOf(voterId);
   const lastId = choices.at(-1);
   const left = voters.length - choices.length;
   return screen('count-screen',
@@ -1819,7 +1824,10 @@ function renderCount() {
     h('p', { class: 'eyebrow' }, t('nowVoting')),
     h('h1', { class: 'headline', translate: 'no' }, voter),
     tie ? null : h('p', { class: 'note' }, t('voteNote')),
-    h('div', { class: 'counters' }, ids.map((id, index) => h('div', { class: 'counter' },
+    h('div', { class: 'counters' }, ids.map((id, index) => h('div', {
+      class: id === voterId ? 'counter is-voting' : 'counter',
+      'aria-current': id === voterId ? 'true' : null,
+    },
       h('span', { class: 'who', translate: 'no' }, nameOf(id)),
       pointsLabel(nameOf(id)),
       h('button', {
@@ -1971,10 +1979,10 @@ function renderResult() {
       h('p', { class: 'hint', translate: 'no' }, state.hint),
       h('p', { class: 'word', translate: 'no' }, state.word),
     ),
+    outcome.decisions.map(renderDecision),
     h('h2', { class: 'tally-title' }, t('points')),
     renderScoreboard(outcome.decisions),
     scoreNotice(),
-    outcome.decisions.map(renderDecision),
     renderResultActions(),
   );
 }
